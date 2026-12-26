@@ -10,7 +10,8 @@
 
 constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
-constexpr double circleSeconds=2.1, sitDownSeconds=.45, sitSeconds=.9, lieDownSeconds=1.45;
+constexpr double sitDownSeconds=.45, sitSeconds=.9, standUpSeconds=.4;
+constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 
 double ease(double t){
@@ -109,7 +110,7 @@ struct Pet {
         if(moved)restStart=-1;
     }
     double sleepStart() const {
-        return approachSeconds+circleSeconds+sitDownSeconds+sitSeconds+lieDownSeconds;
+        return approachSeconds+sitDownSeconds+sitSeconds+standUpSeconds+circleSeconds+lieDownSeconds;
     }
     void rest(double t,double s,double homeX,double homeY,Clip& clip,double& progress,int& hz){
         if(restStart<0){
@@ -134,24 +135,27 @@ struct Pet {
             return;
         }
         x=homeX;y=homeY;angle=restYaw;
-        double circleEnd=approachSeconds+circleSeconds;
-        double sitDownEnd=circleEnd+sitDownSeconds;
+        double sitDownEnd=approachSeconds+sitDownSeconds;
         double sitEnd=sitDownEnd+sitSeconds;
-        double lieDownEnd=sitEnd+lieDownSeconds;
-        if(elapsed<circleEnd){
-            progress=(elapsed-approachSeconds)/circleSeconds;
+        double standUpEnd=sitEnd+standUpSeconds;
+        double circleEnd=standUpEnd+circleSeconds;
+        double lieDownEnd=sleepStart();
+        if(elapsed<sitDownEnd){
+            clip=black_sitDown;progress=(elapsed-approachSeconds)/sitDownSeconds;
+        }else if(elapsed<sitEnd){
+            clip=black_sit;progress=(elapsed-sitDownEnd)/sitSeconds;hz=16;
+        }else if(elapsed<standUpEnd){
+            clip=black_sitDown;progress=1-(elapsed-sitEnd)/standUpSeconds;
+        }else if(elapsed<circleEnd){
+            progress=(elapsed-standUpEnd)/circleSeconds;
             double yaw=restYaw+2*tau*ease(progress);
             x+=13*s*(std::cos(restYaw)-std::cos(yaw));
             y+=13*s*.55*(std::sin(yaw)-std::sin(restYaw));
             angle=std::remainder(yaw,tau);
             bound(x,y,s);
             clip=black_circle;
-        }else if(elapsed<sitDownEnd){
-            clip=black_sitDown;progress=(elapsed-circleEnd)/sitDownSeconds;
-        }else if(elapsed<sitEnd){
-            clip=black_sit;progress=(elapsed-sitDownEnd)/sitSeconds;hz=16;
         }else if(elapsed<lieDownEnd){
-            clip=black_lieDown;progress=(elapsed-sitEnd)/lieDownSeconds;hz=24;
+            clip=black_lieDown;progress=(elapsed-circleEnd)/lieDownSeconds;hz=24;
         }else{
             clip=black_sleep;progress=std::fmod((elapsed-lieDownEnd)/3.6,1.);hz=10;
         }

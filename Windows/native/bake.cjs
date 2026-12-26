@@ -106,8 +106,8 @@ for(const coat of ['black','orange']) {
     });
     clip(coat+'_lieDown',1,32,(_,f,n)=>{
         const t=f/(n-1);
-        const pose=lieDown.pose(.36+.64*t,restYaw);
-        drawPose(CatPose.lerp(seated,pose,ease(Math.min(1,t/.12))),restYaw);
+        const pose=lieDown.pose(.4+.6*t,restYaw);
+        drawPose(CatPose.lerp(standing,pose,ease(Math.min(1,t/.22))),restYaw);
     });
 }
 yarn.bounds(-500,1000,-500,500,1,true);
