@@ -5,15 +5,20 @@
 #include <chrono>
 #include <string>
 #include <fstream>
+#include <random>
 #include "graphics.h"
 #include "laser.h"
 
 constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
-constexpr double sitDownSeconds=.45, sitSeconds=.9, standUpSeconds=.4;
+constexpr double restDelaySeconds=2;
+constexpr double sitDownSeconds=.45, sitSeconds=1.8, standUpSeconds=.4;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
-constexpr double wakeSeconds=.95, rearStretchSeconds=.85;
+constexpr double wakeSeconds=1.7, rearStretchSeconds=1.35;
+constexpr double fastWakeLaunchSeconds=.24;
+constexpr double lyingSeconds=3.5, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
+constexpr double fastWakeCursorDistance=240; // DPI-normalized pixels.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 
 double ease(double t){
@@ -40,9 +45,14 @@ struct Pet {
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
     double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1;
-    bool rejoining=false,slowWakeFollow=false;
+    bool rejoining=false,slowWakeFollow=false,fastWakeLaunch=false;
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
     bool walkHome=false,sleeping=false;
+    bool lyingDown=false,dozing=false;
+    double lieProgress=0,sleepRoll=0,sleepPoseStart=-1;
+    double riseProgress=0,dozeRewindSeconds=0;
+    int sleepLoopsBeforeTurn=0;
+    bool sleepingOnBack=false;
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
@@ -54,17 +64,31 @@ struct Pet {
     bool holdsPosition(double t) const {
         return rejoining && t<followAfter;
     }
+    void startSleepPose(double t){
+        static std::mt19937 random(std::random_device{}());
+        sleepPoseStart=t;
+        sleepLoopsBeforeTurn=std::uniform_int_distribution<int>(30,54)(random);
+    }
     void play(Clip clip,double seconds,double t){
         if(holdsPosition(t))return;
         if(sleeping){
-            clip=black_wake;seconds=wakeSeconds;sleeping=false;
+            clip=sleepRoll>0?black_sleepTurn:black_wake;
+            seconds=sleepRoll>0?.9*sleepRoll:wakeSeconds;
+            sleeping=false;
             wakeCursorSpeed=0;wakeSampleTime=-1;
+        }else if(lyingDown){
+            dozeRewindSeconds=dozing?.25*lieProgress:0;
+            riseProgress=dozing?1:lieProgress;
+            clip=black_lieDown;
+            seconds=dozeRewindSeconds+.5*std::max(riseProgress,.05);
+            lyingDown=false;
         }
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
-        if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first){
-            followAfter=t+seconds;
+        if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first ||
+           clip.first==black_sleepTurn.first || clip.first==black_lieDown.first){
+            followAfter=clip.first==black_lieDown.first?t:t+seconds;
             rejoining=true;
-            slowWakeFollow=false;
+            slowWakeFollow=fastWakeLaunch=false;
             travelSpeed=0;
             if(clip.dirs>1){
                 double directionStep=tau/clip.dirs;
@@ -73,7 +97,7 @@ struct Pet {
         }
     }
     void sampleWakeCursor(POINT p,double t){
-        if(!rejoining || (action.first!=black_wake.first && !slowWakeFollow))return;
+        if(!rejoining || (action.first!=black_wake.first && action.first!=black_sleepTurn.first && !slowWakeFollow))return;
         if(wakeSampleTime>=0 && t>wakeSampleTime){
             double dt=t-wakeSampleTime;
             double speed=std::hypot(double(p.x)-wakeCursor.x,double(p.y)-wakeCursor.y)/(dpi*dt);
@@ -81,16 +105,23 @@ struct Pet {
         }
         wakeSampleTime=t;wakeCursor=p;
         if(t<followAfter)return;
-        if(action.first==black_wake.first){
-            if(wakeCursorSpeed<fastWakeCursorSpeed){
+        const bool fastChase=wakeCursorSpeed>=fastWakeCursorSpeed ||
+            std::hypot(double(p.x)-x,double(p.y)-y)>=fastWakeCursorDistance*dpi;
+        if(action.first==black_sleepTurn.first){
+            action=black_wake;actionTime=t;duration=wakeSeconds;followAfter=t+duration;
+        }else if(action.first==black_wake.first){
+            if(!fastChase){
                 action=black_wakeRearStretch;actionTime=t;duration=rearStretchSeconds;
                 followAfter=t+duration;
                 slowWakeFollow=true;
             }else{
                 action={};duration=0;
+                fastWakeLaunch=true;
             }
-        }else if(wakeCursorSpeed>=fastWakeCursorSpeed){
+        }else if(fastChase){
             slowWakeFollow=false;
+            fastWakeLaunch=true;
+            followAfter=t;
         }
     }
     void drop(double t){
@@ -115,7 +146,7 @@ struct Pet {
                          area.bottom-std::min(12*s,(area.bottom-area.top)/2.));
     }
     void updateScreen(POINT p,double t){
-        if(screen && sleeping && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
+        if(screen && (sleeping||lyingDown) && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
         sampleWakeCursor(p,t);
         if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
@@ -136,17 +167,18 @@ struct Pet {
             double s=dpi*size/100.;
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
             bound(x,y,s);
-            sleeping=false;released=-10;vx=vy=travelSpeed=pushSpeed=0;
-            if(rejoining){rejoining=slowWakeFollow=false;duration=0;}
+            sleeping=lyingDown=false;released=-10;vx=vy=travelSpeed=pushSpeed=0;
+            if(rejoining){rejoining=slowWakeFollow=fastWakeLaunch=false;duration=0;}
         }
         if(moved)restStart=-1;
     }
-    double sleepStart() const {
+    double lieDownEndTime() const {
         return approachSeconds+sitDownSeconds+sitSeconds+standUpSeconds+circleSeconds+lieDownSeconds;
     }
     void rest(double t,double s,double homeX,double homeY,Clip& clip,double& progress,int& hz){
         if(restStart<0){
             restStart=t;restX=x;restY=y;restAngle=angle;
+            sleepPoseStart=-1;sleepRoll=0;sleepingOnBack=false;
             double distance=std::hypot(homeX-x,homeY-y);
             walkHome=distance>2*s;
             approachYaw=walkHome?std::atan2(homeX-x,(homeY-y)/.55):restYaw;
@@ -171,7 +203,7 @@ struct Pet {
         double sitEnd=sitDownEnd+sitSeconds;
         double standUpEnd=sitEnd+standUpSeconds;
         double circleEnd=standUpEnd+circleSeconds;
-        double lieDownEnd=sleepStart();
+        double lieDownEnd=lieDownEndTime();
         if(elapsed<sitDownEnd){
             clip=black_sitDown;progress=(elapsed-approachSeconds)/sitDownSeconds;
         }else if(elapsed<sitEnd){
@@ -180,7 +212,7 @@ struct Pet {
             clip=black_sitDown;progress=1-(elapsed-sitEnd)/standUpSeconds;
         }else if(elapsed<circleEnd){
             progress=(elapsed-standUpEnd)/circleSeconds;
-            double yaw=restYaw+2*tau*ease(progress);
+            double yaw=restYaw+tau*ease(progress);
             x+=13*s*(std::cos(restYaw)-std::cos(yaw));
             y+=13*s*.55*(std::sin(yaw)-std::sin(restYaw));
             angle=std::remainder(yaw,tau);
@@ -188,8 +220,28 @@ struct Pet {
             clip=black_circle;
         }else if(elapsed<lieDownEnd){
             clip=black_lieDown;progress=(elapsed-circleEnd)/lieDownSeconds;hz=24;
+        }else if(elapsed<lieDownEnd+lyingSeconds){
+            clip=black_lieDown;progress=1;hz=10;
+        }else if(elapsed<lieDownEnd+lyingSeconds+dozeSeconds){
+            clip=black_doze;progress=(elapsed-lieDownEnd-lyingSeconds)/dozeSeconds;hz=24;
         }else{
-            clip=black_sleep;progress=std::fmod((elapsed-lieDownEnd)/3.6,1.);hz=10;
+            if(sleepPoseStart<0)startSleepPose(t);
+            double poseTime=t-sleepPoseStart;
+            const double changeTime=sleepLoopsBeforeTurn*sleepLoopSeconds;
+            if(poseTime>=changeTime+sleepTurnSeconds){
+                sleepingOnBack=!sleepingOnBack;
+                startSleepPose(t);
+                poseTime=0;
+            }
+            if(poseTime>=changeTime){
+                double u=(poseTime-changeTime)/sleepTurnSeconds;
+                progress=sleepRoll=sleepingOnBack?1-u:u;
+                clip=black_sleepTurn;hz=24;
+            }else{
+                sleepRoll=sleepingOnBack?1:0;
+                clip=sleepingOnBack?black_sleepOnBack:black_sleep;
+                progress=std::fmod(poseTime/sleepLoopSeconds,1.);hz=10;
+            }
         }
     }
     double render(POINT p,double t,double dt){
@@ -215,7 +267,9 @@ struct Pet {
         int hz=maxRefreshHz;
         if(holdsPosition(t)){
             clip=action;progress=(t-actionTime)/duration;
-        }else if(!drag && !rejoining && t-actionTime>=duration && quiet>=1 && (restStart>=0 || travelSpeed<stopSpeed)){
+            if(clip.first==black_sleepTurn.first)progress=sleepRoll*(1-progress);
+        }else if(!drag && !rejoining && t-actionTime>=duration && quiet>=restDelaySeconds &&
+                 (restStart>=0 || travelSpeed<stopSpeed)){
             double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
             bound(homeX,homeY,s);
             rest(t,s,homeX,homeY,clip,progress,hz);
@@ -231,7 +285,14 @@ struct Pet {
             double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
             bound(tx,ty,s);
             double follow=1-std::exp(-dt*(drag?28:15));
-            if(rejoining){
+            if(fastWakeLaunch){
+                // Blend into ordinary tracking even when the pointer is still far away.
+                const double launch=ease((t-followAfter)/fastWakeLaunchSeconds);
+                follow*=launch;
+                if(launch>=1){
+                    rejoining=fastWakeLaunch=false;lastMove=t;
+                }
+            }else if(rejoining){
                 double distance=std::hypot(tx-x,ty-y);
                 double ramp=ease((t-followAfter)/.22);
                 double limit=slowWakeFollow?std::max(90*s,wakeCursorSpeed*dpi+45*s):1100*s;
@@ -252,6 +313,14 @@ struct Pet {
                 }
             }else if(t-actionTime<duration){
                 clip=action;progress=(t-actionTime)/duration;
+                if(clip.first==black_lieDown.first){
+                    double elapsed=t-actionTime;
+                    if(elapsed<dozeRewindSeconds){
+                        clip=black_doze;progress=lieProgress*(1-elapsed/dozeRewindSeconds);
+                    }else{
+                        progress=riseProgress*(1-(elapsed-dozeRewindSeconds)/(duration-dozeRewindSeconds));
+                    }
+                }
             }else if(travelSpeed>stopSpeed){
                 double gaitSpeed=slowWakeFollow?std::min(travelSpeed,walkSpeed):travelSpeed;
                 clip=gait(gaitSpeed,false);
@@ -259,7 +328,10 @@ struct Pet {
                 progress=phase;
             }else if(quiet>.65)hz=30;
         }
-        sleeping=clip.first==black_sleep.first;
+        sleeping=!rejoining && (clip.first==black_sleep.first || clip.first==black_sleepOnBack.first || clip.first==black_sleepTurn.first);
+        dozing=restStart>=0 && clip.first==black_doze.first;
+        lyingDown=dozing || (restStart>=0 && clip.first==black_lieDown.first);
+        if(lyingDown)lieProgress=progress;
         int id=frame(clip,angle,progress)+(orange?coatOffset:0);
         cat.show(atlas,id,s/2,x,y);
         if(drag || t-released<.9){
