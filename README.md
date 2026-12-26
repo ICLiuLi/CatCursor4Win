@@ -23,7 +23,7 @@
 
   <img src="Assets/preview/run.png" width="220" alt="黑猫跑起来"> <img src="Assets/preview/push-yarn.png" width="220" alt="橘猫推毛线球">
 
-- **坐下时**会隔一会儿连续向左、向右各轻摆一下头，尾尖也会贴地轻扫。坐约十秒后，小猫会起身慢慢转一圈，再趴下。
+- **坐下时**会隔一会儿连续向左、向右各轻摆一下头，尾尖也会贴地轻扫。坐约十五秒后，小猫会起身慢慢转一圈，再趴下。
 
   <img src="Assets/preview/sitting.gif" width="320" alt="黑猫和橘猫坐着左右歪头、摆动尾尖">
 
