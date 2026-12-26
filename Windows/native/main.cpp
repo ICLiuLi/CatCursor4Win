@@ -2,10 +2,12 @@
 #include <windows.h>
 #include <shellapi.h>
 #include <shellscalingapi.h>
+#include <shlobj.h>
 #include <chrono>
 #include <string>
 #include <fstream>
 #include <random>
+#include <memory>
 #include "graphics.h"
 #include "laser.h"
 
@@ -20,6 +22,34 @@ constexpr double lyingSeconds=3.5, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTur
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
 constexpr double fastWakeCursorDistance=240; // DPI-normalized pixels.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
+constexpr std::array<int,4> opacityOptions{100,75,50,25};
+
+std::wstring startupShortcut(){
+    PWSTR folder=nullptr;
+    const HRESULT result=SHGetKnownFolderPath(FOLDERID_Startup,0,nullptr,&folder);
+    const std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> path(folder,CoTaskMemFree);
+    if(FAILED(result))return {};
+    return std::wstring(path.get())+L"\\CatCursor.lnk";
+}
+
+bool setStartupShortcut(const std::wstring& shortcut,bool enabled){
+    if(shortcut.empty())return false;
+    if(!enabled){
+        if(DeleteFileW(shortcut.c_str()))return true;
+        return GetLastError()==ERROR_FILE_NOT_FOUND;
+    }
+    std::wstring exe(32768,L'\0');
+    const DWORD length=GetModuleFileNameW(nullptr,exe.data(),DWORD(exe.size()));
+    if(!length || length>=exe.size())return false;
+    exe.resize(length);
+    const auto workingDirectory=exe.substr(0,exe.find_last_of(L'\\'));
+    ComPtr<IShellLinkW> link;
+    ComPtr<IPersistFile> file;
+    return SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))) &&
+        SUCCEEDED(link->SetPath(exe.c_str())) &&
+        SUCCEEDED(link->SetWorkingDirectory(workingDirectory.c_str())) &&
+        SUCCEEDED(link.As(&file)) && SUCCEEDED(file->Save(shortcut.c_str(),TRUE));
+}
 
 double ease(double t){
     t=std::clamp(t,0.,1.);
@@ -56,6 +86,7 @@ struct Pet {
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
+    int opacityPercent=100;
     bool orange=false,drag=false;
     POINT last{},wakeCursor{};
     Clip action{};
@@ -333,7 +364,7 @@ struct Pet {
         lyingDown=dozing || (restStart>=0 && clip.first==black_lieDown.first);
         if(lyingDown)lieProgress=progress;
         int id=frame(clip,angle,progress)+(orange?coatOffset:0);
-        cat.show(atlas,id,s/2,x,y);
+        cat.show(atlas,id,s/2,x,y,(255*opacityPercent+50)/100);
         if(drag || t-released<.9){
             if(drag){
                 double blend=1-std::exp(-26*dt);
@@ -379,7 +410,8 @@ struct App {
         if(save){
             std::ofstream file(prefs.c_str());
             file<<(pet.orange?"orange":"black")<<"\n"<<pet.size<<"\n"
-                <<"highPerformance "<<highPerformance<<"\n";
+                <<"highPerformance "<<highPerformance<<"\n"
+                <<"opacity "<<pet.opacityPercent<<"\n";
         }else{
             std::ifstream file(prefs.c_str());
             std::string coat;int s;
@@ -387,8 +419,14 @@ struct App {
                 pet.orange=coat=="orange";
                 if(s==55||s==78||s==116)pet.size=s;
                 std::string setting;
-                int enabled=0;
-                if(file>>setting>>enabled && setting=="highPerformance")setHighPerformance(enabled==1);
+                int value=0;
+                while(file>>setting>>value){
+                    if(setting=="highPerformance")setHighPerformance(value==1);
+                    if(setting=="opacity" &&
+                       std::find(opacityOptions.begin(),opacityOptions.end(),value)!=opacityOptions.end()){
+                        pet.opacityPercent=value;
+                    }
+                }
             }
         }
     }
@@ -413,18 +451,37 @@ struct App {
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         constexpr UINT highPerformanceItem=5;
+        constexpr UINT startupItem=6, opacityItem=200;
+        HMENU opacityMenu=CreatePopupMenu();
+        for(unsigned i=0;i<opacityOptions.size();++i){
+            const int value=opacityOptions[i];
+            auto label=std::to_wstring(value)+L"%";
+            AppendMenuW(opacityMenu,MF_STRING|(pet.opacityPercent==value?MF_CHECKED:0),
+                        opacityItem+i,label.c_str());
+        }
+        if(!AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(opacityMenu),L"猫咪不透明度")){
+            DestroyMenu(opacityMenu);
+        }
         add(highPerformanceItem,L"高性能模式（最高 120 FPS）",highPerformance);
+        const auto shortcut=startupShortcut();
+        const DWORD attributes=GetFileAttributesW(shortcut.c_str());
+        const bool startsOnLogin=attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY);
+        add(startupItem,L"开机自启动",startsOnLogin);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(3,paused?L"恢复猫猫光标":L"暂停并恢复系统指针");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
-        int id=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,control,nullptr);
+        UINT id=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,control,nullptr);
         DestroyMenu(m);PostMessage(control,WM_NULL,0,0);
         if(id==3)pause();
         if(id==4)quit=true;
         if(id==1||id==2)pet.orange=id==2;
         if(id==55||id==78||id==116)pet.size=id;
         if(id==highPerformanceItem)setHighPerformance(!highPerformance);
-        if(id)settings(true);
+        if(id>=opacityItem && id<opacityItem+opacityOptions.size())pet.opacityPercent=opacityOptions[id-opacityItem];
+        if(id==startupItem && !setStartupShortcut(shortcut,!startsOnLogin)){
+            MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+        }
+        if(id && id!=startupItem)settings(true);
         dirty=true;
     }
     void input(HRAWINPUT h){
