@@ -42,10 +42,9 @@ function clip(name,dirs,count,draw) {
 for(const coat of ['black','orange']) {
     if(coat==='orange')header.push('constexpr int coatOffset = '+frames.length+';');
     for(const [key,dirs,count] of [
-        ['walk',16,24],['run',16,20],['idle',16,6],['stretch',16,8],
+        ['walk',16,24],['run',16,20],['idle',16,6],['stretch',16,1],
         ['pawLeft',8,15],['pawRight',8,15],['pawBoth',8,18],
-        ['sit',1,18],['lieDown',1,40],['sleep',1,36],['wake',1,26],
-        ['roll',1,26],['spinFall',1,74],['purr360',1,56]
+        ['sleep',1,36],['wake',1,26],['roll',8,26],['spinFall',8,64]
     ]) {
         const c=CatClips.clips[key];
         clip(coat+'_'+key,dirs,count,(angle,f,n)=>{
@@ -57,6 +56,59 @@ for(const coat of ['black','orange']) {
             capture(g=>CatRig.draw(g,pose,{coat}));
         });
     }
+
+    const {idle, walk, run, sit, lieDown} = CatClips.clips;
+    const restYaw = -Math.PI/4;
+    const standing = idle.pose(0);
+    const seated = sit.pose(0);
+    const ease = t => t*t*(3-2*t);
+    const drawPose = (pose, yaw) => {
+        pose.root.yaw += yaw;
+        capture(g => CatRig.draw(g,pose,{coat}));
+    };
+
+    for(const [name, stride] of [['slowWalk',.55], ['lastStep',.22]]) {
+        clip(coat+'_'+name,16,16,(yaw,f,n)=>{
+            drawPose(CatPose.lerp(standing,walk.pose(f/n,yaw),stride),yaw);
+        });
+    }
+    for(const [name, gait, stride, count] of [
+        ['pushLastStep',walk,.22,12],['pushSlowWalk',walk,.55,16],
+        ['pushWalk',walk,1,20],['pushRun',run,1,20]
+    ]) {
+        clip(coat+'_'+name,16,count,(yaw,f,n)=>{
+            const phase=f/n;
+            const pose=CatClips.stretchAt(phase,24);
+            const step=gait.pose(phase,yaw);
+            for(const leg of ['legBL','legBR']) {
+                const foot=step[leg];
+                pose[leg].y+=stride*foot.y;
+                pose[leg].z+=.85*stride*(foot.z-standing[leg].z);
+                pose[leg].curl+=stride*foot.curl;
+            }
+            pose.pelvis.y+=.45*stride*(step.pelvis.y-standing.pelvis.y);
+            drawPose(pose,yaw);
+        });
+    }
+    clip(coat+'_circle',1,96,(_,f,n)=>{
+        const t=f/(n-1);
+        const path=ease(t);
+        const yaw=restYaw+2*tau*path;
+        const stride=ease(Math.min(1,t/.12,(1-t)/.12));
+        drawPose(CatPose.lerp(standing,walk.pose((path*6)%1,yaw),stride),yaw);
+    });
+    clip(coat+'_sitDown',1,16,(_,f,n)=>{
+        const t=f/(n-1);
+        drawPose(CatPose.lerp(lieDown.pose(.28*t,restYaw),seated,ease(t)),restYaw);
+    });
+    clip(coat+'_sit',1,14,(_,f,n)=>{
+        drawPose(sit.pose(.25*Math.sin(Math.PI*f/(n-1))),restYaw);
+    });
+    clip(coat+'_lieDown',1,32,(_,f,n)=>{
+        const t=f/(n-1);
+        const pose=lieDown.pose(.36+.64*t,restYaw);
+        drawPose(CatPose.lerp(seated,pose,ease(Math.min(1,t/.12))),restYaw);
+    });
 }
 yarn.bounds(-500,1000,-500,500,1,true);
 const b=yarn.b;

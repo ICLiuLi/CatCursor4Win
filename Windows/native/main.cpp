@@ -8,7 +8,18 @@
 #include "graphics.h"
 #include "laser.h"
 
-constexpr double pi=3.141592653589793, tau=2*pi, interval=1./60;
+constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
+constexpr int defaultRefreshHz=60, maxRefreshHz=120;
+constexpr double circleSeconds=2.1, sitDownSeconds=.45, sitSeconds=.9, lieDownSeconds=1.45;
+constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
+
+double ease(double t){
+    t=std::clamp(t,0.,1.);
+    return t*t*(3-2*t);
+}
+double turn(double from,double to,double progress){
+    return std::remainder(from+std::remainder(to-from,tau)*progress,tau);
+}
 double now(){
     using namespace std::chrono;
     static auto start=steady_clock::now();
@@ -19,8 +30,16 @@ struct Pet {
     Layer cat,yarn;
     HMONITOR screen=nullptr;
     RECT area{};
-    double dpi=1,x=0,y=0,angle=-pi/4,phase=0,lastMove=0,actionTime=-10;
+    int refreshHz=defaultRefreshHz;
+    bool screenDirty=true;
+    double nextDisplayCheck=0;
+    double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10,wake=-10;
+    double travelSpeed=0,pushSpeed=0,pushPhase=0;
+    double followAfter=-10;
+    bool rejoining=false;
+    double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
+    bool walkHome=false;
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
@@ -29,37 +48,121 @@ struct Pet {
     Clip action{};
     double duration=0;
 
+    bool holdsPosition(double t) const {
+        return rejoining && t<followAfter;
+    }
     void play(Clip clip,double seconds,double t){
-        action=clip;duration=seconds;actionTime=t;lastMove=t;wake=-10;
+        if(holdsPosition(t))return;
+        action=clip;duration=seconds;actionTime=t;lastMove=t;wake=-10;restStart=-1;
+        if(clip.first==black_spinFall.first || clip.first==black_roll.first){
+            followAfter=t+seconds;
+            rejoining=true;
+            travelSpeed=0;
+            double directionStep=tau/clip.dirs;
+            angle=std::round(angle/directionStep)*directionStep;
+        }
     }
     void drop(double t){
         if(!drag)return;
-        drag=false; released=t; lastMove=t;
+        drag=false; released=t; lastMove=t; pushSpeed=pushPhase=0;
     }
     static int frame(Clip c,double yaw,double progress){
         int d=(int(std::round(yaw*c.dirs/tau))%c.dirs+c.dirs)%c.dirs;
         return c.first+d*c.count+std::clamp(int(progress*c.count),0,c.count-1);
     }
-    double render(POINT p,double t,double dt){
+    static Clip gait(double speed,bool pushing){
+        if(speed>runSpeed)return pushing?black_pushRun:black_run;
+        if(speed>walkSpeed)return pushing?black_pushWalk:black_walk;
+        if(speed>slowWalkSpeed)return pushing?black_pushSlowWalk:black_slowWalk;
+        if(speed>stopSpeed)return pushing?black_pushLastStep:black_lastStep;
+        return pushing?black_stretch:black_idle;
+    }
+    void bound(double& px,double& py,double s) const {
+        px=std::clamp(px,area.left+std::min(32*s,(area.right-area.left)/2.),
+                         area.right-std::min(32*s,(area.right-area.left)/2.));
+        py=std::clamp(py,area.top+std::min(80*s,(area.bottom-area.top)/2.),
+                         area.bottom-std::min(12*s,(area.bottom-area.top)/2.));
+    }
+    void updateScreen(POINT p,double t){
+        if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
-        bool changed=monitor!=screen;
-        if(changed){
-            screen=monitor;
-            MONITORINFO info{};info.cbSize=sizeof(info);
-            GetMonitorInfo(screen,&info);area=info.rcMonitor;
-            UINT a=96,b=96;GetDpiForMonitor(screen,MDT_EFFECTIVE_DPI,&a,&b);
-            dpi=a/96.;
+        if(monitor==screen && !screenDirty && t<nextDisplayCheck)return;
+        MONITORINFOEX info{};info.cbSize=sizeof(info);
+        if(!GetMonitorInfo(monitor,&info))return;
+        UINT a=96,b=96;GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&a,&b);
+        bool initial=screen==nullptr;
+        bool moved=monitor!=screen || !EqualRect(&area,&info.rcMonitor) || dpi!=a/96.;
+        screen=monitor;area=info.rcMonitor;dpi=a/96.;
+        screenDirty=false;nextDisplayCheck=t+2;
+        DEVMODE mode{};mode.dmSize=sizeof(mode);
+        refreshHz=defaultRefreshHz;
+        if(EnumDisplaySettings(info.szDevice,ENUM_CURRENT_SETTINGS,&mode) && mode.dmDisplayFrequency>1){
+            refreshHz=int(std::min(mode.dmDisplayFrequency,DWORD(maxRefreshHz)));
         }
-        double s=dpi*size/100.;
-        if(changed){
+        if(initial || (moved && !rejoining)){
+            double s=dpi*size/100.;
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
-            released=-10;vx=vy=0;
+            bound(x,y,s);
+            wake=released=-10;vx=vy=travelSpeed=pushSpeed=0;
+            if(rejoining){rejoining=false;duration=0;}
         }
+        if(moved)restStart=-1;
+    }
+    double sleepStart() const {
+        return approachSeconds+circleSeconds+sitDownSeconds+sitSeconds+lieDownSeconds;
+    }
+    void rest(double t,double s,double homeX,double homeY,Clip& clip,double& progress,int& hz){
+        if(restStart<0){
+            restStart=t;restX=x;restY=y;restAngle=angle;
+            double distance=std::hypot(homeX-x,homeY-y);
+            walkHome=distance>2*s;
+            approachYaw=walkHome?std::atan2(homeX-x,(homeY-y)/.55):restYaw;
+            approachSeconds=.4+std::min(.45,distance/(90*s));
+        }
+        double elapsed=t-restStart;
+        if(elapsed<approachSeconds){
+            double u=elapsed/approachSeconds;
+            double walk=ease((u-.15)/.7);
+            progress=0;
+            x=restX+(homeX-restX)*walk;y=restY+(homeY-restY)*walk;
+            angle=turn(restAngle,approachYaw,ease(u/.25));
+            angle=turn(angle,restYaw,ease((u-.72)/.28));
+            if(walkHome && walk>0 && walk<1){
+                clip=(u<.28 || u>.72)?black_lastStep:black_slowWalk;
+                progress=std::fmod(walk*1.5,1.);
+            }
+            return;
+        }
+        x=homeX;y=homeY;angle=restYaw;
+        double circleEnd=approachSeconds+circleSeconds;
+        double sitDownEnd=circleEnd+sitDownSeconds;
+        double sitEnd=sitDownEnd+sitSeconds;
+        double lieDownEnd=sitEnd+lieDownSeconds;
+        if(elapsed<circleEnd){
+            progress=(elapsed-approachSeconds)/circleSeconds;
+            double yaw=restYaw+2*tau*ease(progress);
+            x+=13*s*(std::cos(restYaw)-std::cos(yaw));
+            y+=13*s*.55*(std::sin(yaw)-std::sin(restYaw));
+            angle=std::remainder(yaw,tau);
+            bound(x,y,s);
+            clip=black_circle;
+        }else if(elapsed<sitDownEnd){
+            clip=black_sitDown;progress=(elapsed-circleEnd)/sitDownSeconds;
+        }else if(elapsed<sitEnd){
+            clip=black_sit;progress=(elapsed-sitDownEnd)/sitSeconds;hz=16;
+        }else if(elapsed<lieDownEnd){
+            clip=black_lieDown;progress=(elapsed-sitEnd)/lieDownSeconds;hz=24;
+        }else{
+            clip=black_sleep;progress=std::fmod((elapsed-lieDownEnd)/3.6,1.);hz=10;
+        }
+    }
+    double render(POINT p,double t,double dt){
+        double s=dpi*size/100.;
         double dx=p.x-last.x,dy=p.y-last.y;
         if(dx||dy){
-            if(t-lastMove>4.4)wake=t;
+            if(restStart>=0 && t-restStart>=sleepStart())wake=t;
             lastMove=t;
-            if(!drag && std::abs(dx)>6*dpi){
+            if(!drag && !holdsPosition(t) && std::abs(dx)>360*dpi*dt){
                 int sign=dx>0?1:-1;
                 if(sign!=direction){
                     turns=t-lastTurn<.19?turns+1:1;
@@ -72,45 +175,62 @@ struct Pet {
         }
         last=p;
         double quiet=t-lastMove;
-        double ax=p.x-x,ay=p.y-y;
-        double dist=std::hypot(ax,ay);
-        double desired=angle;
-        if(dist>6*s)desired=std::atan2(ax,ay/.55);
-        if(quiet>.35&&!drag)desired=-pi/4;
-        angle=std::remainder(angle+std::clamp(std::remainder(desired-angle,tau),-14*dt,14*dt),tau);
-        double gap=(drag?48:36)*s;
-        double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
-        tx=std::clamp(tx,area.left+32*s,area.right-32*s);
-        ty=std::clamp(ty,area.top+80*s,area.bottom-12*s);
-        double speed=std::hypot(tx-x,ty-y)/s;
-        double follow=1-std::exp(-dt*(drag?28:15));
-        x+=(tx-x)*follow;y+=(ty-y)*follow;
-        if(speed<.3){x=tx;y=ty;}
         Clip clip=black_idle;
-        double progress=std::fmod(t/4,1.),hz=60;
-        if(drag){
-            clip=black_stretch;progress=std::fmod(t/2.8,1.);
-        }else if(t-actionTime<duration){
+        double progress=std::fmod(t/4,1.);
+        int hz=maxRefreshHz;
+        if(holdsPosition(t)){
             clip=action;progress=(t-actionTime)/duration;
-        }else if(t-wake<.32 && speed<45){
-            clip=black_wake;progress=(t-wake)/.32;
-        }else if(quiet>=4.4){
-            clip=black_sleep;progress=std::fmod((quiet-4.4)/3.6,1.);hz=10;
-        }else if(quiet>=2.3){
-            clip=black_lieDown;progress=(quiet-2.3)/2.1;hz=20;
-        }else if(quiet>=1.1){
-            clip=black_sit;progress=(quiet-1.1)/4;hz=12;
-        }else if(speed>2.5){
-            clip=speed>20?black_run:black_walk;
-            phase=std::fmod(phase+dt*(speed>20?2.27:1.39),1.);
-            progress=phase;
-        }else if(quiet>.85)hz=15;
+        }else if(!drag && !rejoining && t-actionTime>=duration && quiet>=1 && (restStart>=0 || travelSpeed<stopSpeed)){
+            double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
+            bound(homeX,homeY,s);
+            rest(t,s,homeX,homeY,clip,progress,hz);
+        }else{
+            restStart=-1;
+            if(!drag && t-wake<.48){
+                clip=black_wake;progress=(t-wake)/.48;
+            }else{
+                double ax=p.x-x,ay=p.y-y;
+                if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s){
+                    double yaw=std::atan2(ax,ay/.55);
+                    angle+=std::clamp(std::remainder(yaw-angle,tau),-14*dt,14*dt);
+                    angle=std::remainder(angle,tau);
+                }
+                double gap=(drag?48:36)*s;
+                double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
+                bound(tx,ty,s);
+                double follow=1-std::exp(-dt*(drag?28:15));
+                if(rejoining){
+                    double distance=std::hypot(tx-x,ty-y);
+                    double ramp=ease((t-followAfter)/.22);
+                    if(distance>0)follow=std::min(follow,1100*s*dt/distance)*ramp;
+                    if(ramp>=1 && distance<=60*s){rejoining=false;lastMove=t;}
+                }
+                double stepX=(tx-x)*follow,stepY=(ty-y)*follow;
+                x+=stepX;y+=stepY;
+                travelSpeed+=(std::hypot(stepX,stepY)/(s*dt)-travelSpeed)*(1-std::exp(-dt*18));
+                if(drag){
+                    pushSpeed+=(std::hypot(dx,dy)/(s*dt)-pushSpeed)*(1-std::exp(-dt*23));
+                    clip=gait(pushSpeed,true);
+                    if(pushSpeed>stopSpeed){
+                        pushPhase=std::fmod(pushPhase+dt*std::clamp(pushSpeed/95,.6,2.27),1.);
+                        progress=pushPhase;
+                    }
+                }else if(t-actionTime<duration){
+                    clip=action;progress=(t-actionTime)/duration;
+                }else if(travelSpeed>stopSpeed){
+                    clip=gait(travelSpeed,false);
+                    phase=std::fmod(phase+dt*std::clamp(travelSpeed/95,.6,2.27),1.);
+                    progress=phase;
+                }else if(quiet>.65)hz=30;
+            }
+        }
         int id=frame(clip,angle,progress)+(orange?coatOffset:0);
         cat.show(atlas,id,s/2,x,y);
         if(drag || t-released<.9){
             if(drag){
-                vx=std::clamp(.65*vx+.35*dx/dt,-1100*s,1100*s);
-                vy=std::clamp(.65*vy+.35*dy/dt,-1100*s,1100*s);
+                double blend=1-std::exp(-26*dt);
+                vx=std::clamp(vx+blend*(dx/dt-vx),-1100*s,1100*s);
+                vy=std::clamp(vy+blend*(dy/dt-vy),-1100*s,1100*s);
                 ballX=p.x;ballY=p.y+16*s;
             }else{
                 vx*=std::exp(-5*dt);vy*=std::exp(-5*dt);
@@ -119,9 +239,9 @@ struct Pet {
             spin=std::fmod(spin+std::hypot(vx,vy)*dt/(tau*17*s),1.);
             int alpha=drag?255:int(255*std::min(1.,(.9-t+released)*2));
             yarn.show(atlas,frame(ball,0,spin),s/2,ballX,ballY,alpha);
-            hz=60;
+            hz=maxRefreshHz;
         }else yarn.hide();
-        return 1/hz;
+        return 1./hz;
     }
 };
 
@@ -133,6 +253,7 @@ struct App {
     HANDLE timer=nullptr;
     UINT taskbar=RegisterWindowMessage(L"TaskbarCreated");
     bool paused=false,held=false,dirty=true,quit=false,benchmark=false,failed=false;
+    int benchmarkHz=0;
     POINT down{};
     double fps=0;
     std::wstring prefs;
@@ -196,7 +317,7 @@ struct App {
         if(f&RI_MOUSE_LEFT_BUTTON_UP){held=false;pet.drop(t);laser.set(1);}
         if(f&RI_MOUSE_RIGHT_BUTTON_DOWN)pet.play(black_pawRight,.42,t);
         if(f&RI_MOUSE_MIDDLE_BUTTON_DOWN)pet.play(black_pawBoth,.52,t);
-        if(f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL)){
+        if(!pet.drag && (f&(RI_MOUSE_WHEEL|RI_MOUSE_HWHEEL))){
             if(pet.action.first!=black_roll.first || t-pet.actionTime>=.64)
                 pet.play(black_roll,.64,t);
         }
@@ -205,8 +326,10 @@ struct App {
         auto self=reinterpret_cast<App*>(GetWindowLongPtr(w,GWLP_USERDATA));
         if(self)try{
             if(msg==WM_INPUT)self->input(reinterpret_cast<HRAWINPUT>(lp));
-            if(msg==WM_DISPLAYCHANGE || (msg==WM_DPICHANGED && w==self->control))
-                self->pet.screen=nullptr;
+            if(msg==WM_DISPLAYCHANGE || (msg==WM_DPICHANGED && w==self->control)){
+                self->pet.screenDirty=true;
+                self->dirty=true;
+            }
             if(msg==WM_APP+1){
                 if(lp==WM_RBUTTONUP)self->menu();
                 if(lp==WM_LBUTTONDBLCLK)self->pause();
@@ -256,8 +379,8 @@ struct App {
         for(auto w:{pet.cat.hwnd,pet.yarn.hwnd,control})if(w)DestroyWindow(w);
     }
     void run(){
-        double last=-1,deadline=0,armed=-1,report=0,shortest=1;
-        int frames=0,total=0;
+        double last=-1,deadline=0,armed=-1,report=0,shortest=1,interval=1./defaultRefreshHz;
+        int frames=0,total=0,peakHz=0;
         HANDLE waits[]{timer,laser.guard};
         int count=benchmark?1:2;
         double start=now();
@@ -270,35 +393,46 @@ struct App {
             double t=now();
             if(!paused){
                 if(dirty){deadline=std::min(deadline,last+interval);dirty=false;}
-                if(t>=deadline && t-last>=interval){
+                if(t>=deadline){
                     POINT p=pet.last;GetCursorPos(&p);
                     if(benchmark){
                         double u=t-start;
                         if(u>=10){
                             std::ofstream out("benchmark.txt");
-                            out<<"seconds "<<u<<" frames "<<total<<" fps "<<total/u<<" minimum_interval_ms "<<shortest*1000<<"\n";
-                            check(shortest>=interval && total>0);break;
+                            out<<"seconds "<<u<<" frames "<<total<<" fps "<<total/u
+                               <<" minimum_interval_ms "<<shortest*1000<<" target_hz "<<peakHz<<"\n";
+                            check(total>0 && shortest+1e-9>=1./peakHz);break;
                         }
                         p={LONG(700+350*sin(u*4)),LONG(600+210*sin(u*6))};
-                        pet.drag=u>=3&&u<6;
-                        if(u>=6&&pet.released<0)pet.released=t;
-                        pet.orange=u>=7;
-                        if(u>=8&&pet.actionTime<0)pet.play(black_roll,.64,t);
-                    }else{
-                        if(held && !(GetAsyncKeyState(VK_LBUTTON)&0x8000)){
-                            held=false;pet.drop(t);
-                        }
-                        if(held && std::hypot(p.x-down.x,p.y-down.y)>=3)pet.drag=true;
                     }
-                    double dt=std::clamp(t-last,.001,.1);
-                    double period=pet.render(p,t,dt);
-                    if(!benchmark)laser.set(pet.drag?2:1);
-                    if(total)shortest=std::min(shortest,t-last);
-                    ++total;++frames;last=t;deadline=t+std::max(interval,period);
-                    if(!benchmark&&t-report>=2){
-                        fps=frames/(t-report);frames=0;report=t;
-                        swprintf_s(tray.szTip,L"猫猫光标 · %.1f FPS",fps);
-                        Shell_NotifyIcon(NIM_MODIFY,&tray);
+                    pet.updateScreen(p,t);
+                    int hz=benchmarkHz?benchmarkHz:pet.refreshHz;
+                    interval=1./hz;
+                    deadline=std::max(deadline,last+interval);
+                    if(t>=deadline){
+                        peakHz=std::max(peakHz,hz);
+                        if(benchmark){
+                            double u=t-start;
+                            if(u>=6)pet.drop(t);
+                            else pet.drag=u>=3;
+                            pet.orange=u>=7;
+                            if(u>=8&&pet.actionTime<0)pet.play(black_roll,.64,t);
+                        }else{
+                            if(held && !(GetAsyncKeyState(VK_LBUTTON)&0x8000)){
+                                held=false;pet.drop(t);
+                            }
+                            if(held && !pet.holdsPosition(t) && std::hypot(p.x-down.x,p.y-down.y)>=3)pet.drag=true;
+                        }
+                        double dt=std::clamp(t-last,.001,.1);
+                        double period=pet.render(p,t,dt);
+                        if(!benchmark)laser.set(pet.drag?2:1);
+                        if(total)shortest=std::min(shortest,t-last);
+                        ++total;++frames;last=t;deadline=t+std::max(interval,period);
+                        if(!benchmark&&t-report>=2){
+                            fps=frames/(t-report);frames=0;report=t;
+                            swprintf_s(tray.szTip,L"猫猫光标 · %.1f FPS",fps);
+                            Shell_NotifyIcon(NIM_MODIFY,&tray);
+                        }
                     }
                 }
                 // Never catch up with a burst after a missed deadline.
@@ -320,13 +454,17 @@ struct App {
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8))return guardMain(args);
     if(!wcscmp(args,L"--restore"))return restoreScheme()?0:1;
-    HANDLE single=CreateMutex(nullptr,FALSE,L"Local\\CatCursor.Windows");
-    if(!single||GetLastError()==ERROR_ALREADY_EXISTS)return 2;
-    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
+    int benchmarkHz=!wcscmp(args,L"--benchmark 120")?maxRefreshHz:
+                    !wcscmp(args,L"--benchmark 60")?defaultRefreshHz:0;
+    bool benchmark=benchmarkHz || !wcscmp(args,L"--benchmark");
+    HANDLE single=CreateMutex(nullptr,FALSE,benchmark?L"Local\\CatCursor.Windows.Benchmark":L"Local\\CatCursor.Windows");
+    if(!single)return 2;
+    if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(single);return 2;}
+    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED))){CloseHandle(single);return 1;}
     int code=0;
     try{
         App app;
-        app.benchmark=!wcscmp(args,L"--benchmark");
+        app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
         app.init(instance);app.run();
     }catch(...){
         code=1;
