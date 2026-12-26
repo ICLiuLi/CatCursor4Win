@@ -158,24 +158,49 @@ for(const coat of ['black','orange']) {
         point.y=height;
         point.z=prev.z+reach*Math.cos(heading);
     };
+    const bendTailTip=(tail,amount)=>{
+        if(!amount)return;
+        const headings=tailHeadings(tail);
+        const fixed=Math.floor(tail.length/2);
+        for(let i=fixed+1;i<tail.length;i++){
+            const tip=ease((i-fixed)/(tail.length-1-fixed));
+            moveTailPoint(tail[i],tail[i-1],tail[i].y,headings[i-1]+amount*tip);
+        }
+    };
+    const drawQuestion=(g,model,t)=>{
+        const appear=ease(Math.min(1,Math.max(0,(t-.07)/.13)));
+        const fade=ease(Math.min(1,Math.max(0,(.91-t)/.18)));
+        if(!appear || !fade)return;
+        const left=CatRig.project(model.earL.tip),right=CatRig.project(model.earR.tip);
+        const x=(left.x+right.x)/2+6;
+        const y=Math.min(left.y,right.y)-7-4*appear;
+        const pop=.68+.32*appear+.13*Math.sin(Math.PI*appear);
+        g.save();
+        g.translate(x,y);g.scale(pop,pop);
+        g.globalAlpha*=appear*fade;
+        g.lineCap='round';
+        g.beginPath();g.moveTo(-3.8,-8);
+        g.bezierCurveTo(-3.8,-13,4.8,-13,4.8,-8.5);
+        g.bezierCurveTo(4.8,-5.4,.3,-5.6,.3,-2.9);
+        g.strokeStyle='#f6f3e8';g.lineWidth=4.4;g.stroke();
+        g.strokeStyle='#6e5137';g.lineWidth=2.25;g.stroke();
+        g.beginPath();g.arc(.3,1.4,2.05,0,tau);g.fillStyle='#f6f3e8';g.fill();
+        g.beginPath();g.arc(.3,1.4,1.12,0,tau);g.fillStyle='#6e5137';g.fill();
+        g.restore();
+    };
     clip(coat+'_sit',1,85,(_,f,n)=>{
         const t=f/(n-1);
         const blend=ease(Math.min(1,t/.055,(1-t)/.055));
-        const sway=Math.sin(tau*t)*blend;
+        const sway=(f===n-1?0:Math.sin(tau*t))*blend;
         const pose=CatPose.make(seated);
         pose.head.roll+=.26*sway;
         pose.head.yaw+=.11*sway;
         pose.head.pitch-=.04*Math.abs(sway);
-        const sweepTip=(tail)=>{
-            if(f===0 || f===n-1)return;
-            const headings=tailHeadings(tail);
-            const fixed=Math.floor(tail.length/2);
-            for(let i=fixed+1;i<tail.length;i++){
-                const tip=ease((i-fixed)/(tail.length-1-fixed));
-                moveTailPoint(tail[i],tail[i-1],tail[i].y,headings[i-1]+.66*sway*tip);
-            }
-        };
-        drawPose(pose,restYaw,undefined,0,sweepTip);
+        pose.root.yaw+=restYaw;
+        capture(g=>{
+            const model=CatRig.draw(g,pose,{coat,adjustTail:tail=>bendTailTip(tail,.66*sway)});
+            drawQuestion(g,model,t);
+        });
     });
 
     const sleepFrames=10, lieDownFrames=32, turnFrames=52;
@@ -252,12 +277,20 @@ for(const coat of ['black','orange']) {
     };
     const sleepTail=settleTail(1);
     const proneTail=settleTail(1,undefined,1);
-    const earPose=(ear,t)=>{
-        const flick=ease(Math.min(1,t/.24,(1-t)/.54));
+    const earFlick=t=>ease(Math.min(1,t/.24,(1-t)/.54));
+    const earPose=(side,t)=>{
+        const flick=earFlick(t);
         const pose=CatPose.make(lying);
-        pose[ear].pitch+=.27*flick;
-        pose[ear].splay+=.35*flick;
+        pose[side].pitch+=.27*flick;
+        pose[side].splay+=.35*flick;
+        pose.eyes.open-=.30*flick;
         return pose;
+    };
+    const earTail=(side,t)=>(tail,radius)=>{
+        proneTail(tail,radius);
+        // Let the tip answer the ear a beat later without lifting it off the floor.
+        const delayed=Math.max(0,(t-.15)/.85);
+        bendTailTip(tail,side*.43*earFlick(delayed));
     };
     const forelegsLowered=CatPose.make(lying);
     Object.assign(forelegsLowered.pelvis,{y:25,z:-18});
@@ -295,8 +328,8 @@ for(const coat of ['black','orange']) {
     const bedtimeClips=[
         ['lieDown',lieDownFrames,lieDownPose,false,t=>ease(Math.max(0,(t-.72)/.28)),
             t=>settleTail(ease(Math.max(0,(t-.48)/.52)),undefined,1)],
-        ['earFlickLeft',12,t=>earPose('earL',t),false,()=>1,()=>proneTail],
-        ['earFlickRight',12,t=>earPose('earR',t),false,()=>1,()=>proneTail],
+        ['earFlickLeft',12,t=>earPose('earL',t),false,()=>1,t=>earTail(1,t)],
+        ['earFlickRight',12,t=>earPose('earR',t),false,()=>1,t=>earTail(-1,t)],
         ['doze',27,dozePose,false,t=>1-ease(t),t=>settleTail(1,undefined,1-ease(t))],
         ['sleep',sleepFrames,t=>sleepPose(sleeping,t),true,null,()=>sleepTail],
         ['sleepTurn',turnFrames,turnPose,false,null,t=>settleTail(1,ease(t))],
