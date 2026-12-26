@@ -7,7 +7,7 @@
 
 
 <p align="center">一只追着鼠标跑的小猫，住在 Windows 系统托盘或 macOS 菜单栏。</p>
-<p align="center"><a href="https://github.com/SpaceX-Vision/CatCursor/releases/latest">下载最新版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可</a></p>
+<p align="center"><a href="https://github.com/ICLiuLi/CatCursor4Win/releases/latest">下载 Windows 版</a> · <a href="https://github.com/SpaceX-Vision/CatCursor/releases/latest">下载 macOS 版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可</a></p>
 
 移动鼠标，小猫会追着红点走，离得远了就跑起来。停一会儿，它会坐下、趴下，最后睡着。**红点中心就是点击位置**，不用等小猫追上来。
 
@@ -22,7 +22,7 @@ Windows 版改用 C++ 和 Win32，只更新小猫和毛线球所在的两个小�
 | CPU 占用（一个逻辑核心为 100%） | 77.8% | 3.1% |
 | 进程数（含指针恢复进程） | 8 | 2 |
 
-Windows 源码版的移动和互动帧率跟随鼠标所在屏幕的刷新率，默认最高 **60 FPS**。在托盘菜单开启「高性能模式」后，上限提高到 **120 FPS**，解码帧缓存由 40 张增至 96 张。设置即时生效并自动保存。停步后小猫会保留最后的朝向，随后走回休息点坐下。准备睡觉时，它会起身转两圈，再趴下。醒来时先伸展前腿，鼠标快移时直接追上，慢移时再伸展后腿并慢步跟上。推毛线球时，后腿的步态随拖动速度变化。翻滚和眩晕转圈在原地播放，结束后再追向鼠标。睡眠时降到 10 FPS，暂停后停止绘制。
+Windows v1.3.0 的移动和互动帧率跟随鼠标所在屏幕的刷新率，默认最高 **60 FPS**。在托盘菜单开启「高性能模式」后，上限提高到 **120 FPS**，解码帧缓存由 40 张增至 96 张。设置即时生效并自动保存。停步后小猫会保留最后的朝向，随后走回休息点坐下。准备睡觉时，它会起身转两圈，再趴下。醒来时先伸展前腿，鼠标快移时直接追上，慢移时再伸展后腿并慢步跟上。推毛线球时，后腿的步态随拖动速度变化。翻滚和眩晕转圈在原地播放，结束后再追向鼠标。睡眠时降到 10 FPS，暂停后停止绘制。
 
 <details>
 <summary>测试方法和 GPU 说明</summary>
@@ -37,12 +37,12 @@ Windows 源码版的移动和互动帧率跟随鼠标所在屏幕的刷新率，
 
 | 系统 | 下载 | 运行要求 |
 | --- | --- | --- |
-| Windows | [CatCursor-Windows-x64.zip](https://github.com/SpaceX-Vision/CatCursor/releases/latest/download/CatCursor-Windows-x64.zip) | Windows 10 2004 或更新版本、Windows 11，x64 |
+| Windows | [CatCursor-Windows-x64.zip](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | Windows 10 2004 或更新版本、Windows 11，x64 |
 | macOS | [CatCursor-macOS-arm64.zip](https://github.com/SpaceX-Vision/CatCursor/releases/latest/download/CatCursor-macOS-arm64.zip) | Apple 芯片，macOS 14 或更新版本 |
 
 ### Windows
 
-1. **如果之前下载过 v1.2.0 附带的旧 Windows 包，请重新下载。** 退出旧版，解压后双击 `CatCursor.exe`。在文件属性的「详细信息」中可核对产品版本为 1.2.0。
+1. 退出旧版，解压后双击 `CatCursor.exe`。在文件属性的「详细信息」中可核对产品版本为 1.3.0。
 2. 右键单击任务栏通知区域的猫咪图标，选择黑猫、橘猫或小、中、大三档尺寸。找不到图标时，展开隐藏的托盘图标。
 3. 双击托盘图标即可暂停或继续。要关闭程序，右键选择「退出」。
 
@@ -128,6 +128,12 @@ open "dist/猫猫光标.app"
 ```
 
 ## 更新日志
+
+### v1.3.0 · Windows 高刷与动画过渡
+
+- 新增高性能模式，支持最高 120 FPS，并扩大解码帧缓存。
+- 停步保留朝向，坐下、睡前转圈和睡醒伸展使用连续过渡。醒来时根据指针速度选择伸展和追逐动作。
+- 推球步态随速度变化。翻滚和眩晕转圈在原地播放，结束后逐渐追向鼠标。
 
 ### v1.2.0 · Windows 原生版性能大幅提升，macOS 改善远程桌面兼容性
 
