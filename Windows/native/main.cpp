@@ -12,7 +12,8 @@ constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
 constexpr double sitDownSeconds=.45, sitSeconds=.9, standUpSeconds=.4;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
-constexpr double wakeSeconds=1.55;
+constexpr double wakeSeconds=.95, rearStretchSeconds=.85;
+constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 
 double ease(double t){
@@ -38,15 +39,15 @@ struct Pet {
     double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
-    double followAfter=-10;
-    bool rejoining=false;
+    double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1;
+    bool rejoining=false,slowWakeFollow=false;
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
     bool walkHome=false,sleeping=false;
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
     bool orange=false,drag=false;
-    POINT last{};
+    POINT last{},wakeCursor{};
     Clip action{};
     double duration=0;
 
@@ -57,16 +58,39 @@ struct Pet {
         if(holdsPosition(t))return;
         if(sleeping){
             clip=black_wake;seconds=wakeSeconds;sleeping=false;
+            wakeCursorSpeed=0;wakeSampleTime=-1;
         }
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
         if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first){
             followAfter=t+seconds;
             rejoining=true;
+            slowWakeFollow=false;
             travelSpeed=0;
             if(clip.dirs>1){
                 double directionStep=tau/clip.dirs;
                 angle=std::round(angle/directionStep)*directionStep;
             }
+        }
+    }
+    void sampleWakeCursor(POINT p,double t){
+        if(!rejoining || (action.first!=black_wake.first && !slowWakeFollow))return;
+        if(wakeSampleTime>=0 && t>wakeSampleTime){
+            double dt=t-wakeSampleTime;
+            double speed=std::hypot(double(p.x)-wakeCursor.x,double(p.y)-wakeCursor.y)/(dpi*dt);
+            wakeCursorSpeed+=(speed-wakeCursorSpeed)*(1-std::exp(-dt/.12));
+        }
+        wakeSampleTime=t;wakeCursor=p;
+        if(t<followAfter)return;
+        if(action.first==black_wake.first){
+            if(wakeCursorSpeed<fastWakeCursorSpeed){
+                action=black_wakeRearStretch;actionTime=t;duration=rearStretchSeconds;
+                followAfter=t+duration;
+                slowWakeFollow=true;
+            }else{
+                action={};duration=0;
+            }
+        }else if(wakeCursorSpeed>=fastWakeCursorSpeed){
+            slowWakeFollow=false;
         }
     }
     void drop(double t){
@@ -92,6 +116,7 @@ struct Pet {
     }
     void updateScreen(POINT p,double t){
         if(screen && sleeping && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
+        sampleWakeCursor(p,t);
         if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
         if(monitor==screen && !screenDirty && t<nextDisplayCheck)return;
@@ -112,7 +137,7 @@ struct Pet {
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
             bound(x,y,s);
             sleeping=false;released=-10;vx=vy=travelSpeed=pushSpeed=0;
-            if(rejoining){rejoining=false;duration=0;}
+            if(rejoining){rejoining=slowWakeFollow=false;duration=0;}
         }
         if(moved)restStart=-1;
     }
@@ -209,8 +234,11 @@ struct Pet {
             if(rejoining){
                 double distance=std::hypot(tx-x,ty-y);
                 double ramp=ease((t-followAfter)/.22);
-                if(distance>0)follow=std::min(follow,1100*s*dt/distance)*ramp;
-                if(ramp>=1 && distance<=60*s){rejoining=false;lastMove=t;}
+                double limit=slowWakeFollow?std::max(90*s,wakeCursorSpeed*dpi+45*s):1100*s;
+                if(distance>0)follow=std::min(follow,limit*dt/distance)*ramp;
+                if(ramp>=1 && distance<=(slowWakeFollow?6*s:60*s)){
+                    rejoining=slowWakeFollow=false;lastMove=t;
+                }
             }
             double stepX=(tx-x)*follow,stepY=(ty-y)*follow;
             x+=stepX;y+=stepY;
@@ -225,8 +253,9 @@ struct Pet {
             }else if(t-actionTime<duration){
                 clip=action;progress=(t-actionTime)/duration;
             }else if(travelSpeed>stopSpeed){
-                clip=gait(travelSpeed,false);
-                phase=std::fmod(phase+dt*std::clamp(travelSpeed/95,.6,2.27),1.);
+                double gaitSpeed=slowWakeFollow?std::min(travelSpeed,walkSpeed):travelSpeed;
+                clip=gait(gaitSpeed,false);
+                phase=std::fmod(phase+dt*std::clamp(gaitSpeed/95,.6,2.27),1.);
                 progress=phase;
             }else if(quiet>.65)hz=30;
         }

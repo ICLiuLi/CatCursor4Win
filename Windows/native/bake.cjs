@@ -115,12 +115,28 @@ for(const coat of ['black','orange']) {
         pose.fx.phase=t;
         drawPose(pose,restYaw);
     });
-    clip(coat+'_wake',1,64,(_,f,n)=>{
+    clip(coat+'_wake',1,44,(_,f,n)=>{
         const t=f/(n-1);
-        // Give the planted front paws and raised hips time to read as a stretch.
-        const phase=t<.42 ? .48*t/.42 :
-            t<.72 ? .48+.13*(t-.42)/.30 : .61+.39*(t-.72)/.28;
+        const phase=t<.49 ? .50*t/.49 :
+            t<.69 ? .50+.11*(t-.49)/.20 : .61+.39*(t-.69)/.31;
         drawPose(wake.pose(phase,restYaw),restYaw);
+    });
+    clip(coat+'_wakeRearStretch',1,42,(_,f,n)=>{
+        const t=f/(n-1);
+        const pose=idle.pose(0);
+        const reach=u=>Math.sin(Math.PI*Math.max(0,Math.min(1,u)))**2;
+        const left=reach(t/.58);
+        const right=reach((t-.42)/.58);
+        for(const [leg,amount] of [['legBL',left],['legBR',right]]) {
+            pose[leg].z-=14*amount;
+            pose[leg].y+=4*amount;
+            pose[leg].curl+=.28*amount;
+        }
+        pose.pelvis.z+=3*(left+right);
+        pose.pelvis.roll+=.10*(left-right);
+        pose.chest.y-=2*(left+right);
+        pose.tail.side+=.22*(left-right);
+        drawPose(pose,restYaw);
     });
 }
 yarn.bounds(-500,1000,-500,500,1,true);
