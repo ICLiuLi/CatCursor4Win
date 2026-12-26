@@ -13,7 +13,8 @@ namespace update {
 constexpr wchar_t github[]=L"github.com";
 constexpr wchar_t api[]=L"api.github.com";
 constexpr wchar_t releasePath[]=L"/repos/ICLiuLi/CatCursor4Win/releases?per_page=30&page=";
-constexpr char downloadPrefix[]="https://github.com/ICLiuLi/CatCursor4Win/releases/download/";
+constexpr char githubUrl[]="https://github.com";
+constexpr char releaseRoot[]="/ICLiuLi/CatCursor4Win/releases";
 constexpr char assetName[]="CatCursor-Windows-x64.zip";
 constexpr uint64_t maxPackageBytes=512ull*1024*1024;
 
@@ -54,7 +55,24 @@ public:
         require(WinHttpReadData(request.get(),data,size,&received)!=FALSE);
         return received;
     }
+    uint64_t packageLength() const {
+        DWORD length=0,size=sizeof(length);
+        require(WinHttpQueryHeaders(request.get(),WINHTTP_QUERY_CONTENT_LENGTH|WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX,&length,&size,WINHTTP_NO_HEADER_INDEX));
+        require(length>=30 && length<=maxPackageBytes);
+        return length;
+    }
 };
+
+inline std::string readText(Download& request){
+    std::array<char,32768> buffer{};
+    std::string data;
+    for(DWORD count;(count=request.read(buffer.data(),DWORD(buffer.size())))!=0;){
+        data.append(buffer.data(),count);
+        require(data.size()<=4*1024*1024);
+    }
+    return data;
+}
 
 inline std::wstring wide(const std::string& input){
     if(input.empty())return {};
@@ -106,22 +124,31 @@ struct Release {
     uint64_t bytes=0;
 };
 
+inline std::string packagePath(const std::string& tag){
+    return std::string(releaseRoot)+"/download/"+tag+"/"+assetName;
+}
+
+inline bool validDigest(std::string_view digest){
+    return digest.size()==71 && digest.substr(0,7)=="sha256:" &&
+        digest.find_first_not_of("0123456789abcdef",7)==std::string_view::npos;
+}
+
+inline void sortReleases(std::vector<Release>& releases){
+    std::sort(releases.begin(),releases.end(),[](const auto& a,const auto& b){return a.version>b.version;});
+}
+
 inline std::string field(const picojson::value& object,const char* key){
     if(!object.is<picojson::object>())return {};
     const auto& item=object.get(key);
     return item.is<std::string>()?item.get<std::string>():std::string{};
 }
 
-inline std::vector<Release> releases(const Version& current){
+inline std::vector<Release> apiReleases(const Version& current,const std::atomic<bool>& cancelled){
     std::vector<Release> result;
     for(unsigned page=1;page<=20;++page){
+        require(!cancelled);
         Download request(api,releasePath+std::to_wstring(page),true);
-        std::array<char,32768> buffer{};
-        std::string data;
-        for(DWORD count;(count=request.read(buffer.data(),DWORD(buffer.size())))!=0;){
-            data.append(buffer.data(),count);
-            require(data.size()<=4*1024*1024);
-        }
+        const auto data=readText(request);
         picojson::value json;
         require(picojson::parse(json,data).empty() && json.is<picojson::array>());
         const auto& entries=json.get<picojson::array>();
@@ -136,12 +163,11 @@ inline std::vector<Release> releases(const Version& current){
             if(assets.is<picojson::array>()){
                 for(const auto& asset:assets.get<picojson::array>()){
                     if(field(asset,"name")!=assetName)continue;
-                    const auto url=field(asset,"browser_download_url");
-                    const std::string expected=downloadPrefix+release.tag+"/"+assetName;
-                    if(url!=expected)continue;
+                    const auto path=packagePath(release.tag);
+                    if(field(asset,"browser_download_url")!=githubUrl+path)continue;
                     const auto& size=asset.get("size");
                     if(!size.is<double>() || size.get<double>()<30 || size.get<double>()>double(maxPackageBytes))continue;
-                    release.path=url.substr(sizeof("https://github.com")-1);
+                    release.path=path;
                     release.bytes=uint64_t(size.get<double>());
                     release.digest=field(asset,"digest");
                     break;
@@ -150,7 +176,7 @@ inline std::vector<Release> releases(const Version& current){
             result.push_back(std::move(release));
         }
         if(entries.size()<30){
-            std::sort(result.begin(),result.end(),[](const auto& a,const auto& b){return a.version>b.version;});
+            sortReleases(result);
             return result;
         }
     }
@@ -192,7 +218,7 @@ inline void writeAll(HANDLE file,const unsigned char* data,DWORD size){
 template<class Reader>
 inline void unpack(Reader& request,const Release& release,const std::wstring& destination,std::wstring& stage,
                    const std::atomic<bool>& cancelled,std::atomic<unsigned>& percent){
-    require(release.digest.size()==71 && release.digest.rfind("sha256:",0)==0);
+    require(validDigest(release.digest) && release.bytes>=30 && release.bytes<=maxPackageBytes);
     Sha256 hash;
     uint64_t received=0;
     auto read=[&](unsigned char* data,DWORD count){

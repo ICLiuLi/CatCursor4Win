@@ -1,5 +1,5 @@
 #pragma once
-#include "update_download.h"
+#include "update_release_pages.h"
 #include <commctrl.h>
 #include <thread>
 
@@ -35,7 +35,7 @@ class Dialog {
         worker=std::thread([this,dialog=window]{
             try{
                 current=fileVersion(exe);
-                found=releases(current);
+                found=releases(current,cancelled);
                 summary=L"当前版本 "+versionText(current);
                 if(!found.empty()){
                     summary+=L"\r\n最新版本 "+versionText(found.front().version)+L"\r\n";
@@ -62,9 +62,12 @@ class Dialog {
             try{
                 const auto destination=exe+L".update-"+std::to_wstring(GetCurrentProcessId())+L"-"+
                     std::to_wstring(GetTickCount64())+L".exe";
-                const auto& release=found.front();
+                auto release=found.front();
                 require(!release.path.empty());
+                if(!validDigest(release.digest))release.digest=webPackageDigest(release);
+                require(!cancelled);
                 Download request(github,wide(release.path),false);
+                if(!release.bytes)release.bytes=request.packageLength();
                 unpack(request,release,destination,stage,cancelled,percent);
                 require(fileVersion(stage)==release.version);
                 success=true;
