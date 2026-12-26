@@ -39,7 +39,7 @@ public:
     Download(const wchar_t* host,const std::wstring& path,bool json):
         connection(WinHttpConnect(session.get(),host,INTERNET_DEFAULT_HTTPS_PORT,0)),
         request(WinHttpOpenRequest(connection.get(),L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,
-                                   WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE)){
+                                   WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH)){
         require(WinHttpSetTimeouts(request.get(),7000,7000,10000,10000)!=FALSE);
         DWORD redirects=WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
         require(WinHttpSetOption(request.get(),WINHTTP_OPTION_REDIRECT_POLICY,&redirects,sizeof(redirects))!=FALSE);
@@ -157,7 +157,7 @@ inline std::vector<Release> apiReleases(const Version& current,const std::atomic
             if(entry.get("draft").evaluate_as_boolean() || entry.get("prerelease").evaluate_as_boolean())continue;
             Release release;
             release.tag=field(entry,"tag_name");
-            if(!parseVersion(release.tag,release.version) || release.version<=current)continue;
+            if(!parseVersion(release.tag,release.version) || release.version<current)continue;
             release.notes=field(entry,"body");
             const auto& assets=entry.get("assets");
             if(assets.is<picojson::array>()){

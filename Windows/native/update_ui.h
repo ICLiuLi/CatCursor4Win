@@ -30,23 +30,30 @@ class Dialog {
         SetFocus(left?primary:secondary);
     }
 
+    void appendNotes(const Release& release){
+        summary+=L"\r\n\r\n"+versionText(release.version)+L"\r\n";
+        const auto notes=wide(release.notes);
+        for(size_t i=0;i<notes.size();++i){
+            if(notes[i]==L'\n' && (i==0 || notes[i-1]!=L'\r'))summary+=L'\r';
+            summary+=notes[i];
+        }
+    }
+
     void startCheck(){
         configure(State::checking,L"正在检查更新…");
         worker=std::thread([this,dialog=window]{
             try{
                 current=fileVersion(exe);
                 found=releases(current,cancelled);
-                summary=L"当前版本 "+versionText(current);
-                if(!found.empty()){
-                    summary+=L"\r\n最新版本 "+versionText(found.front().version)+L"\r\n";
+                if(found.empty() || found.front().version==current){
+                    summary=L"已经是最新版本";
+                    if(!found.empty())appendNotes(found.front());
+                }else{
+                    summary=L"当前版本 "+versionText(current)+
+                            L"\r\n最新版本 "+versionText(found.front().version);
                     for(const auto& release:found){
-                        summary+=L"\r\n"+versionText(release.version)+L"\r\n";
-                        const auto notes=wide(release.notes);
-                        for(size_t i=0;i<notes.size();++i){
-                            if(notes[i]==L'\n' && (i==0 || notes[i-1]!=L'\r'))summary+=L'\r';
-                            summary+=notes[i];
-                        }
-                        summary+=L"\r\n";
+                        if(release.version<=current)break;
+                        appendNotes(release);
                     }
                 }
                 success=true;
@@ -55,7 +62,7 @@ class Dialog {
         });
     }
     void startDownload(){
-        configure(State::downloading,L"正在下载并校验新版，完成后将自动重启。",nullptr,L"取消");
+        configure(State::downloading,L"正在下载并校验发布包，完成后将自动重启。",nullptr,L"取消");
         percent=0;
         SetTimer(window,1,100,nullptr);
         worker=std::thread([this,dialog=window]{
@@ -86,7 +93,10 @@ class Dialog {
         }
         if(state==State::checking){
             if(!success)configure(State::networkError,L"网络异常");
-            else if(found.empty())configure(State::latest,L"已经是最新版本",nullptr,L"确定");
+            else if(found.empty() || found.front().version==current){
+                const bool canReinstall=!found.empty() && !found.front().path.empty();
+                configure(State::latest,summary.c_str(),canReinstall?L"重新下载":nullptr,L"确定");
+            }
             else configure(State::available,summary.c_str(),L"下载");
         }else if(state==State::downloading){
             if(!success)configure(State::downloadError,L"下载或校验失败，请稍后重试。");
@@ -125,7 +135,8 @@ class Dialog {
             return 0;
         }
         case WM_COMMAND:
-            if(LOWORD(wp)==IDOK && self->state==State::available){
+            if(LOWORD(wp)==IDOK && (self->state==State::available ||
+               (self->state==State::latest && !self->found.empty() && !self->found.front().path.empty()))){
                 try{self->startDownload();}
                 catch(...){
                     KillTimer(w,1);

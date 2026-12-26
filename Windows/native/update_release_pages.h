@@ -116,7 +116,7 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
         // GitHub labels prereleases even when their tag is numeric.
         Release release;
         release.tag=list.substr(0,tagEnd);
-        if(parseVersion(release.tag,release.version) && release.version>current &&
+        if(parseVersion(release.tag,release.version) && release.version>=current &&
            section.substr(0,notes).find(">Pre-release</span>")==std::string_view::npos){
             if(notes!=std::string_view::npos){
                 const auto body=section.find('>',notes+notesMarker.size());

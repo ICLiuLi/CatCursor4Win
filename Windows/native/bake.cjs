@@ -158,10 +158,10 @@ for(const coat of ['black','orange']) {
         point.y=height;
         point.z=prev.z+reach*Math.cos(heading);
     };
-    clip(coat+'_sit',1,301,(_,f,n)=>{
+    clip(coat+'_sit',1,85,(_,f,n)=>{
         const t=f/(n-1);
         const blend=ease(Math.min(1,t/.055,(1-t)/.055));
-        const sway=Math.sin(3*tau*t)*blend;
+        const sway=Math.sin(tau*t)*blend;
         const pose=CatPose.make(seated);
         pose.head.roll+=.26*sway;
         pose.head.yaw+=.11*sway;

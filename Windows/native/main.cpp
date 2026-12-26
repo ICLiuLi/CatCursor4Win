@@ -17,6 +17,7 @@ constexpr int defaultRefreshHz=60, maxRefreshHz=120;
 constexpr double restDelaySeconds=5;
 constexpr double stopSwaySeconds=2.4;
 constexpr double sitDownSeconds=.45, sitSeconds=10, standUpSeconds=.4;
+constexpr double firstSitSway=1.3, secondSitSway=5.7, sitSwaySeconds=2.8;
 constexpr double earFlickSeconds=.38;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
 constexpr double wakeSeconds=1.5, slowWakeSeconds=3.4, rearStretchSeconds=2.7;
@@ -283,8 +284,9 @@ struct Pet {
             clip=black_sitDown;progress=(elapsed-approachSeconds)/sitDownSeconds;
         }else if(elapsed<sitEnd){
             clip=black_sit;
-            // Finish three full sways at the same pose used to stand up.
-            progress=(elapsed-sitDownEnd)/sitSeconds;
+            const double seatedTime=elapsed-sitDownEnd;
+            const double swayStart=seatedTime<secondSitSway?firstSitSway:secondSitSway;
+            progress=std::clamp((seatedTime-swayStart)/sitSwaySeconds,0.,1.);
         }else if(elapsed<standUpEnd){
             clip=black_sitDown;progress=1-(elapsed-sitEnd)/standUpSeconds;
         }else if(elapsed<circleEnd){
