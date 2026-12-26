@@ -59,7 +59,7 @@ function clip(name,dirs,count,draw) {
 for(const coat of ['black','orange']) {
     if(coat==='orange')header.push('constexpr int coatOffset = '+table.length+';');
     for(const [key,dirs,count] of [
-        ['walk',16,24],['run',16,20],['idle',16,6],['stretch',16,1],
+        ['walk',16,24],['run',16,20],['stretch',16,1],
         ['pawLeft',8,15],['pawRight',8,15],['pawBoth',8,18],
         ['roll',8,26],['spinFall',8,64]
     ]) {
@@ -78,34 +78,46 @@ for(const coat of ['black','orange']) {
     const standing = idle.pose(0);
     const seated = sit.pose(0);
     const ease = t => t*t*(3-2*t);
-    const drawPose = (pose, yaw, bounds, foldedLeg=0) => {
+    const renderPose=(g,pose,proneDetail,adjustTail)=>{
+        const frontSeparation=coat==='orange'?.72*proneDetail:0;
+        const model=CatRig.draw(g,pose,{coat,adjustTail,frontSeparation});
+        if(proneDetail>0)drawFoldedLeg(g,model,proneDetail);
+    };
+    const drawPose = (pose, yaw, bounds, proneDetail=0, adjustTail) => {
         pose.root.yaw += yaw;
-        capture(g => {
-            const model=CatRig.draw(g,pose,{coat});
-            if(foldedLeg>0)drawFoldedLeg(g,model,foldedLeg);
-        },bounds);
+        capture(g=>renderPose(g,pose,proneDetail,adjustTail),bounds);
     };
     const drawFoldedLeg=(g,model,opacity)=>{
         const knee=CatRig.project(model.legBL.knee);
-        const paw=CatRig.project(model.legBL.paw);
-        const startX=knee.x+2,startY=knee.y-6;
-        const endX=paw.x+.5,endY=paw.y+1;
-        const ink=coat==='black'?'55,55,55':'171,85,27';
+        const toe=CatRig.project(model.legBL.toe);
+        const startX=knee.x+1,startY=knee.y-4;
+        const endX=toe.x-2,endY=toe.y-4.5;
+        const ink=coat==='black'?'64,64,64':'153,74,24';
         const stroke=g.createLinearGradient(startX,startY,endX,endY);
         stroke.addColorStop(0,`rgba(${ink},0)`);
-        stroke.addColorStop(.28,`rgba(${ink},${opacity*.92})`);
-        stroke.addColorStop(.74,`rgba(${ink},${opacity*.92})`);
+        stroke.addColorStop(.25,`rgba(${ink},${opacity*.86})`);
+        stroke.addColorStop(.70,`rgba(${ink},${opacity*.86})`);
         stroke.addColorStop(1,`rgba(${ink},0)`);
         g.save();
-        g.strokeStyle=stroke;g.lineWidth=1.4;g.lineCap='round';
+        g.strokeStyle=stroke;g.lineWidth=1.25;g.lineCap='round';
         g.beginPath();g.moveTo(startX,startY);
-        g.bezierCurveTo(knee.x-10,knee.y-7,paw.x-12,paw.y-1,endX,endY);
+        g.bezierCurveTo(knee.x-6,knee.y-3,knee.x-7,toe.y-3.5,endX,endY);
         g.stroke();g.restore();
     };
 
+    clip(coat+'_idle',16,37,(yaw,f,n)=>{
+        const pose=CatPose.make(standing);
+        // The middle frame matches the last step. Ease at both reversals.
+        const sway=-Math.cos(Math.PI*f/(n-1));
+        pose.tail.side+=.18*sway;
+        pose.tail.curlSide+=.34*sway;
+        drawPose(pose,yaw);
+    });
     for(const [name, stride] of [['slowWalk',.55], ['lastStep',.22]]) {
         clip(coat+'_'+name,16,16,(yaw,f,n)=>{
-            drawPose(CatPose.lerp(standing,walk.pose(f/n,yaw),stride),yaw);
+            const pose=CatPose.lerp(standing,walk.pose(f/n,yaw),stride);
+            if(name==='lastStep')Object.assign(pose.tail,standing.tail);
+            drawPose(pose,yaw);
         });
     }
     for(const [name, gait, stride, count] of [
@@ -137,8 +149,33 @@ for(const coat of ['black','orange']) {
         const t=f/(n-1);
         drawPose(CatPose.lerp(lieDown.pose(.28*t,restYaw),seated,ease(t)),restYaw);
     });
-    clip(coat+'_sit',1,14,(_,f,n)=>{
-        drawPose(sit.pose(.25*Math.sin(Math.PI*f/(n-1))),restYaw);
+    const tailHeadings=tail=>tail.slice(1).map((point,i)=>
+        Math.atan2(point.x-tail[i].x,point.z-tail[i].z));
+    const tailStep=CatRig.DIM.tailLen/CatRig.DIM.tailN;
+    const moveTailPoint=(point,prev,height,heading)=>{
+        const reach=Math.sqrt(Math.max(.05,tailStep**2-(height-prev.y)**2));
+        point.x=prev.x+reach*Math.sin(heading);
+        point.y=height;
+        point.z=prev.z+reach*Math.cos(heading);
+    };
+    clip(coat+'_sit',1,301,(_,f,n)=>{
+        const t=f/(n-1);
+        const blend=ease(Math.min(1,t/.055,(1-t)/.055));
+        const sway=Math.sin(3*tau*t)*blend;
+        const pose=CatPose.make(seated);
+        pose.head.roll+=.26*sway;
+        pose.head.yaw+=.11*sway;
+        pose.head.pitch-=.04*Math.abs(sway);
+        const sweepTip=(tail)=>{
+            if(f===0 || f===n-1)return;
+            const headings=tailHeadings(tail);
+            const fixed=Math.floor(tail.length/2);
+            for(let i=fixed+1;i<tail.length;i++){
+                const tip=ease((i-fixed)/(tail.length-1-fixed));
+                moveTailPoint(tail[i],tail[i-1],tail[i].y,headings[i-1]+.66*sway*tip);
+            }
+        };
+        drawPose(pose,restYaw,undefined,0,sweepTip);
     });
 
     const sleepFrames=10, lieDownFrames=32, turnFrames=52;
@@ -154,13 +191,15 @@ for(const coat of ['black','orange']) {
 
     const lying=lieDown.pose(.55,restYaw);
     Object.assign(lying.pelvis,{x:0,y:12,z:-18});
-    Object.assign(lying.chest,{x:0,y:15,z:9});
-    Object.assign(lying.head,{x:0,y:34,z:22,yaw:.15,pitch:.02,roll:.04});
-    Object.assign(lying.legFL,{x:9,y:0,z:31,curl:0});
-    Object.assign(lying.legFR,{x:-9,y:0,z:29,curl:0});
-    Object.assign(lying.legBL,{x:14,y:0,z:-13,curl:.72});
-    Object.assign(lying.legBR,{x:-11,y:0,z:-17,curl:.8});
-    Object.assign(lying.tail,{lift:-.10,side:.85,curlSide:1.15});
+    Object.assign(lying.chest,{x:0,y:13.5,z:10});
+    Object.assign(lying.head,{x:0,y:31,z:24,yaw:.15,pitch:.09,roll:.04});
+    // The paws rest almost parallel, with the nearer paw slightly farther forward.
+    Object.assign(lying.legFL,{x:9,y:0,z:49,curl:0});
+    Object.assign(lying.legFR,{x:-9,y:0,z:44,curl:0});
+    // Fold the hind legs beside the hips, with the rear paws tucked under the haunches.
+    Object.assign(lying.legBL,{x:14,y:0,z:-15,curl:.78});
+    Object.assign(lying.legBR,{x:-11,y:0,z:-18,curl:.82});
+    Object.assign(lying.tail,{lift:-.35,side:.64,curlUp:0,curlSide:1.18});
     lying.eyes.open=.9;
     if(coat==='black'){
         lying.root.yaw=-.12;
@@ -169,7 +208,7 @@ for(const coat of ['black','orange']) {
         Object.assign(lying.head,{y:33,z:18,pitch:0});
         Object.assign(lying.legFL,{x:6,z:8,curl:1});
         Object.assign(lying.legFR,{x:-6,z:10,curl:1});
-        Object.assign(lying.legBL,{x:13});
+        lying.legBL.x=13;
     }
     const bellyUp=CatPose.make(sleeping);
     Object.assign(bellyUp.root,{roll:2.88,yaw:-Math.PI/4-.14,pivotY:13,y:1.5});
@@ -181,14 +220,52 @@ for(const coat of ['black','orange']) {
     Object.assign(bellyUp.legBL,{x:18,y:-12,z:-19,curl:.7});
     Object.assign(bellyUp.legBR,{x:-22,y:-10,z:-29,curl:.6});
     Object.assign(bellyUp.tail,{lift:.02,side:-1.1,curlSide:1.3});
+
+    // Keep the base attached to the hips and settle the rest onto the world-space floor.
+    // Blend the horizontal tail curves separately from the roll of the body.
+    const restTailHeadings=pose=>{
+        const oriented=CatPose.make(pose);
+        oriented.root.yaw+=restYaw;
+        return tailHeadings(CatRig.solve(oriented).tail);
+    };
+    const curledTail=restTailHeadings(sleeping), flatTail=restTailHeadings(bellyUp);
+    const settleTail=(weight,roll,prone=0)=>{
+        return (tail,radius)=>{
+            if(weight===0)return;
+            const headings=roll===undefined?tailHeadings(tail):curledTail.map((angle,i)=>
+                angle+(flatTail[i]-angle)*roll);
+            tail[0].y-=8.5*weight*prone;
+            const startY=tail[0].y;
+            for(let i=1;i<tail.length;i++){
+                const prev=tail[i-1], point=tail[i], floor=radius(i)+.6-.38*prone;
+                const height=floor+(startY-floor)*(1-ease(Math.min(1,i/(8-4.5*prone))));
+                const y=point.y+(height-point.y)*weight;
+                // Once on the floor, the prone tail stays loose in a shallow S.
+                const along=(i-1)/(tail.length-2);
+                const heading=headings[i-1];
+                // Keep the tail root pointed out from the hip and reverse the prone curl.
+                const reverse=2*CatPose.wrap(headings[0]-heading);
+                const bend=prone*weight*(reverse-.12-.24*Math.sin(tau*along)+.18*ease(along));
+                moveTailPoint(point,prev,y,heading+bend);
+            }
+        };
+    };
+    const sleepTail=settleTail(1);
+    const proneTail=settleTail(1,undefined,1);
+    const earPose=(ear,t)=>{
+        const flick=ease(Math.min(1,t/.24,(1-t)/.54));
+        const pose=CatPose.make(lying);
+        pose[ear].pitch+=.27*flick;
+        pose[ear].splay+=.35*flick;
+        return pose;
+    };
     const forelegsLowered=CatPose.make(lying);
     Object.assign(forelegsLowered.pelvis,{y:25,z:-18});
     Object.assign(forelegsLowered.chest,{y:16,z:8});
     Object.assign(forelegsLowered.head,{y:35,z:20});
-    if(coat==='black'){
-        Object.assign(forelegsLowered.legFL,standing.legFL);
-        Object.assign(forelegsLowered.legFR,standing.legFR);
-    }
+    const reaching=coat==='black'?standing:CatPose.lerp(standing,lying,.8);
+    Object.assign(forelegsLowered.legFL,reaching.legFL);
+    Object.assign(forelegsLowered.legFR,reaching.legFR);
     Object.assign(forelegsLowered.legBL,standing.legBL);
     Object.assign(forelegsLowered.legBR,standing.legBR);
     const sleepPose=(base,phase)=>{
@@ -216,28 +293,31 @@ for(const coat of ['black','orange']) {
         return pose;
     };
     const bedtimeClips=[
-        ['lieDown',lieDownFrames,lieDownPose,false,t=>ease(Math.max(0,(t-.72)/.28))],
-        ['doze',27,dozePose,false,t=>1-ease(t)],
-        ['sleep',sleepFrames,t=>sleepPose(sleeping,t),true],
-        ['sleepTurn',turnFrames,turnPose],
-        ['sleepOnBack',sleepFrames,t=>sleepPose(bellyUp,t),true]
+        ['lieDown',lieDownFrames,lieDownPose,false,t=>ease(Math.max(0,(t-.72)/.28)),
+            t=>settleTail(ease(Math.max(0,(t-.48)/.52)),undefined,1)],
+        ['earFlickLeft',12,t=>earPose('earL',t),false,()=>1,()=>proneTail],
+        ['earFlickRight',12,t=>earPose('earR',t),false,()=>1,()=>proneTail],
+        ['doze',27,dozePose,false,t=>1-ease(t),t=>settleTail(1,undefined,1-ease(t))],
+        ['sleep',sleepFrames,t=>sleepPose(sleeping,t),true,null,()=>sleepTail],
+        ['sleepTurn',turnFrames,turnPose,false,null,t=>settleTail(1,ease(t))],
+        ['sleepOnBack',sleepFrames,t=>sleepPose(bellyUp,t),true,null,()=>sleepTail]
     ];
-    // Use one pixel grid for lying down, breathing, and changing sleeping positions.
+    // Keep the same pixel grid through all rest poses and their transitions.
     let bedtimeBounds=[600,600,0,0];
-    for(const [,count,poseAt,loop] of bedtimeClips){
+    for(const [,count,poseAt,loop,detailAt,tailAt] of bedtimeClips){
         for(let f=0;f<count;f++){
-            const pose=poseAt(f/(loop?count:count-1));
+            const t=f/(loop?count:count-1),pose=poseAt(t);
             pose.root.yaw+=restYaw;
-            paint(g=>CatRig.draw(g,pose,{coat}));
+            paint(g=>renderPose(g,pose,detailAt?.(t)??0,tailAt?.(t)));
             const [x0,y0,x1,y1]=measure();
             bedtimeBounds=[Math.min(bedtimeBounds[0],x0),Math.min(bedtimeBounds[1],y0),
                            Math.max(bedtimeBounds[2],x1),Math.max(bedtimeBounds[3],y1)];
         }
     }
-    for(const [name,count,poseAt,loop,foldAt] of bedtimeClips){
+    for(const [name,count,poseAt,loop,foldAt,tailAt] of bedtimeClips){
         clip(coat+'_'+name,1,count,(_,f,n)=>{
             const t=f/(loop?n:n-1);
-            drawPose(poseAt(t),restYaw,bedtimeBounds,foldAt?foldAt(t):0);
+            drawPose(poseAt(t),restYaw,bedtimeBounds,foldAt?foldAt(t):0,tailAt?.(t));
         });
     }
     const rise=wake.pose(.36,restYaw);
@@ -271,7 +351,8 @@ for(const coat of ['black','orange']) {
             }else{
                 pose=CatPose.lerp(frontStretch,standing,ease(Math.max(0,(t-.80)/.20)));
             }
-            drawPose(pose,restYaw,f===0?bedtimeBounds:undefined);
+            const adjustTail=t<.32?settleTail(1-ease(t/.32)):undefined;
+            drawPose(pose,restYaw,f===0?bedtimeBounds:undefined,0,adjustTail);
         });
     }
     clip(coat+'_wakeRearStretch',1,48,(_,f,n)=>{
