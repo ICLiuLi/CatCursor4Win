@@ -289,20 +289,34 @@ struct App {
     HANDLE timer=nullptr;
     UINT taskbar=RegisterWindowMessage(L"TaskbarCreated");
     bool paused=false,held=false,dirty=true,quit=false,benchmark=false,failed=false;
+    bool highPerformance=false;
     int benchmarkHz=0;
     POINT down{};
     double fps=0;
     std::wstring prefs;
+    void setHighPerformance(bool enabled){
+        highPerformance=enabled;
+        pet.atlas.setHighPerformance(enabled);
+        dirty=true;
+    }
+    int targetHz() const {
+        if(benchmarkHz)return benchmarkHz;
+        return highPerformance?pet.refreshHz:std::min(pet.refreshHz,defaultRefreshHz);
+    }
     void settings(bool save){
         if(save){
             std::ofstream file(prefs.c_str());
-            file<<(pet.orange?"orange":"black")<<"\n"<<pet.size<<"\n";
+            file<<(pet.orange?"orange":"black")<<"\n"<<pet.size<<"\n"
+                <<"highPerformance "<<highPerformance<<"\n";
         }else{
             std::ifstream file(prefs.c_str());
             std::string coat;int s;
             if(file>>coat>>s){
                 pet.orange=coat=="orange";
                 if(s==55||s==78||s==116)pet.size=s;
+                std::string setting;
+                int enabled=0;
+                if(file>>setting>>enabled && setting=="highPerformance")setHighPerformance(enabled==1);
             }
         }
     }
@@ -326,6 +340,9 @@ struct App {
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
+        constexpr UINT highPerformanceItem=5;
+        add(highPerformanceItem,L"高性能模式（最高 120 FPS）",highPerformance);
+        AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(3,paused?L"恢复猫猫光标":L"暂停并恢复系统指针");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
         int id=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,control,nullptr);
@@ -334,6 +351,7 @@ struct App {
         if(id==4)quit=true;
         if(id==1||id==2)pet.orange=id==2;
         if(id==55||id==78||id==116)pet.size=id;
+        if(id==highPerformanceItem)setHighPerformance(!highPerformance);
         if(id)settings(true);
         dirty=true;
     }
@@ -398,6 +416,7 @@ struct App {
         prefs=std::wstring(folder)+L"\\CatCursor";
         CreateDirectory(prefs.c_str(),nullptr);prefs+=L"\\preferences.txt";
         settings(false);
+        if(benchmarkHz)setHighPerformance(benchmarkHz==maxRefreshHz);
         if(benchmark)return;
         laser.init();
         RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,control};
@@ -415,7 +434,7 @@ struct App {
         for(auto w:{pet.cat.hwnd,pet.yarn.hwnd,control})if(w)DestroyWindow(w);
     }
     void run(){
-        double last=-1,deadline=0,armed=-1,report=0,shortest=1,interval=1./defaultRefreshHz;
+        double last=-1,deadline=0,armed=-1,report=0,shortest=1;
         int frames=0,total=0,peakHz=0;
         HANDLE waits[]{timer,laser.guard};
         int count=benchmark?1:2;
@@ -428,7 +447,7 @@ struct App {
             if(quit)break;
             double t=now();
             if(!paused){
-                if(dirty){deadline=std::min(deadline,last+interval);dirty=false;}
+                if(dirty){deadline=std::min(deadline,last+1./targetHz());dirty=false;}
                 if(t>=deadline){
                     POINT p=pet.last;GetCursorPos(&p);
                     if(benchmark){
@@ -442,8 +461,8 @@ struct App {
                         p={LONG(700+350*sin(u*4)),LONG(600+210*sin(u*6))};
                     }
                     pet.updateScreen(p,t);
-                    int hz=benchmarkHz?benchmarkHz:pet.refreshHz;
-                    interval=1./hz;
+                    int hz=targetHz();
+                    double interval=1./hz;
                     deadline=std::max(deadline,last+interval);
                     if(t>=deadline){
                         peakHz=std::max(peakHz,hz);

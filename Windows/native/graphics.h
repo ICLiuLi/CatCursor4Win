@@ -17,17 +17,28 @@ struct Bitmap {
     int id=-1, width=0,height=0,x=0,y=0;
     double scale=0;
     HBITMAP image=nullptr;
-    ~Bitmap() {if(image) DeleteObject(image);}
+    void clear(){
+        if(image)DeleteObject(image);
+        image=nullptr;id=-1;
+    }
+    ~Bitmap(){clear();}
 };
 
 // All frames are embedded compressed. Only a bounded set of scaled, premultiplied
 // DIBs is resident in the cache. No full-screen surface or graphics device.
 class Atlas {
+    static constexpr unsigned standardCapacity=40, highPerformanceCapacity=96;
     ComPtr<IWICImagingFactory> factory;
     const BYTE* bytes=nullptr;
-    std::array<Bitmap,40> cache; // Fits the 36-frame sleep loop.
-    unsigned next=0;
+    std::array<Bitmap,highPerformanceCapacity> cache;
+    unsigned capacity=standardCapacity,next=0;
 public:
+    void setHighPerformance(bool enabled){
+        unsigned limit=enabled?highPerformanceCapacity:standardCapacity;
+        for(unsigned i=limit;i<capacity;++i)cache[i].clear();
+        capacity=limit;
+        next%=capacity;
+    }
     void init(){
         hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
         auto res=FindResource(nullptr,MAKEINTRESOURCE(102),RT_RCDATA);
@@ -36,8 +47,12 @@ public:
         check(bytes!=nullptr);
     }
     Bitmap& get(int id,double scale){
-        for(auto& b:cache) if(b.id==id && b.scale==scale) return b;
-        auto& b=cache[next++%cache.size()];
+        for(unsigned i=0;i<capacity;++i){
+            auto& b=cache[i];
+            if(b.id==id && b.scale==scale)return b;
+        }
+        auto& b=cache[next];
+        next=(next+1)%capacity;
         const Frame& f=reinterpret_cast<const Frame*>(bytes)[id];
         ComPtr<IWICStream> stream;
         hr(factory->CreateStream(&stream));
