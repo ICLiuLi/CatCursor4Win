@@ -44,7 +44,7 @@ for(const coat of ['black','orange']) {
     for(const [key,dirs,count] of [
         ['walk',16,24],['run',16,20],['idle',16,6],['stretch',16,1],
         ['pawLeft',8,15],['pawRight',8,15],['pawBoth',8,18],
-        ['sleep',1,36],['wake',1,26],['roll',8,26],['spinFall',8,64]
+        ['roll',8,26],['spinFall',8,64]
     ]) {
         const c=CatClips.clips[key];
         clip(coat+'_'+key,dirs,count,(angle,f,n)=>{
@@ -52,12 +52,11 @@ for(const coat of ['black','orange']) {
             const t=f/(c.loop?n:n-1);
             const pose=key==='stretch'?CatClips.stretchAt(t,24):c.pose(t,yaw);
             pose.root.yaw+=yaw;
-            if(key==='sleep')pose.fx.phase=t;
             capture(g=>CatRig.draw(g,pose,{coat}));
         });
     }
 
-    const {idle, walk, run, sit, lieDown} = CatClips.clips;
+    const {idle, walk, run, sit, lieDown, sleep, wake} = CatClips.clips;
     const restYaw = -Math.PI/4;
     const standing = idle.pose(0);
     const seated = sit.pose(0);
@@ -108,6 +107,20 @@ for(const coat of ['black','orange']) {
         const t=f/(n-1);
         const pose=lieDown.pose(.4+.6*t,restYaw);
         drawPose(CatPose.lerp(standing,pose,ease(Math.min(1,t/.22))),restYaw);
+    });
+    clip(coat+'_sleep',1,36,(_,f,n)=>{
+        const t=f/n;
+        const pose=sleep.pose(0);
+        pose.chest.y+=.25*Math.sin(Math.PI*t)**2;
+        pose.fx.phase=t;
+        drawPose(pose,restYaw);
+    });
+    clip(coat+'_wake',1,64,(_,f,n)=>{
+        const t=f/(n-1);
+        // Give the planted front paws and raised hips time to read as a stretch.
+        const phase=t<.42 ? .48*t/.42 :
+            t<.72 ? .48+.13*(t-.42)/.30 : .61+.39*(t-.72)/.28;
+        drawPose(wake.pose(phase,restYaw),restYaw);
     });
 }
 yarn.bounds(-500,1000,-500,500,1,true);

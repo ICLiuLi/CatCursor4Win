@@ -12,6 +12,7 @@ constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
 constexpr double sitDownSeconds=.45, sitSeconds=.9, standUpSeconds=.4;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
+constexpr double wakeSeconds=1.55;
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 
 double ease(double t){
@@ -35,12 +36,12 @@ struct Pet {
     bool screenDirty=true;
     double nextDisplayCheck=0;
     double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
-    double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10,wake=-10;
+    double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
     double followAfter=-10;
     bool rejoining=false;
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
-    bool walkHome=false;
+    bool walkHome=false,sleeping=false;
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
@@ -54,13 +55,18 @@ struct Pet {
     }
     void play(Clip clip,double seconds,double t){
         if(holdsPosition(t))return;
-        action=clip;duration=seconds;actionTime=t;lastMove=t;wake=-10;restStart=-1;
-        if(clip.first==black_spinFall.first || clip.first==black_roll.first){
+        if(sleeping){
+            clip=black_wake;seconds=wakeSeconds;sleeping=false;
+        }
+        action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
+        if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first){
             followAfter=t+seconds;
             rejoining=true;
             travelSpeed=0;
-            double directionStep=tau/clip.dirs;
-            angle=std::round(angle/directionStep)*directionStep;
+            if(clip.dirs>1){
+                double directionStep=tau/clip.dirs;
+                angle=std::round(angle/directionStep)*directionStep;
+            }
         }
     }
     void drop(double t){
@@ -85,6 +91,7 @@ struct Pet {
                          area.bottom-std::min(12*s,(area.bottom-area.top)/2.));
     }
     void updateScreen(POINT p,double t){
+        if(screen && sleeping && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
         if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
         if(monitor==screen && !screenDirty && t<nextDisplayCheck)return;
@@ -104,7 +111,7 @@ struct Pet {
             double s=dpi*size/100.;
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
             bound(x,y,s);
-            wake=released=-10;vx=vy=travelSpeed=pushSpeed=0;
+            sleeping=false;released=-10;vx=vy=travelSpeed=pushSpeed=0;
             if(rejoining){rejoining=false;duration=0;}
         }
         if(moved)restStart=-1;
@@ -164,7 +171,6 @@ struct Pet {
         double s=dpi*size/100.;
         double dx=p.x-last.x,dy=p.y-last.y;
         if(dx||dy){
-            if(restStart>=0 && t-restStart>=sleepStart())wake=t;
             lastMove=t;
             if(!drag && !holdsPosition(t) && std::abs(dx)>360*dpi*dt){
                 int sign=dx>0?1:-1;
@@ -190,44 +196,41 @@ struct Pet {
             rest(t,s,homeX,homeY,clip,progress,hz);
         }else{
             restStart=-1;
-            if(!drag && t-wake<.48){
-                clip=black_wake;progress=(t-wake)/.48;
-            }else{
-                double ax=p.x-x,ay=p.y-y;
-                if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s){
-                    double yaw=std::atan2(ax,ay/.55);
-                    angle+=std::clamp(std::remainder(yaw-angle,tau),-14*dt,14*dt);
-                    angle=std::remainder(angle,tau);
-                }
-                double gap=(drag?48:36)*s;
-                double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
-                bound(tx,ty,s);
-                double follow=1-std::exp(-dt*(drag?28:15));
-                if(rejoining){
-                    double distance=std::hypot(tx-x,ty-y);
-                    double ramp=ease((t-followAfter)/.22);
-                    if(distance>0)follow=std::min(follow,1100*s*dt/distance)*ramp;
-                    if(ramp>=1 && distance<=60*s){rejoining=false;lastMove=t;}
-                }
-                double stepX=(tx-x)*follow,stepY=(ty-y)*follow;
-                x+=stepX;y+=stepY;
-                travelSpeed+=(std::hypot(stepX,stepY)/(s*dt)-travelSpeed)*(1-std::exp(-dt*18));
-                if(drag){
-                    pushSpeed+=(std::hypot(dx,dy)/(s*dt)-pushSpeed)*(1-std::exp(-dt*23));
-                    clip=gait(pushSpeed,true);
-                    if(pushSpeed>stopSpeed){
-                        pushPhase=std::fmod(pushPhase+dt*std::clamp(pushSpeed/95,.6,2.27),1.);
-                        progress=pushPhase;
-                    }
-                }else if(t-actionTime<duration){
-                    clip=action;progress=(t-actionTime)/duration;
-                }else if(travelSpeed>stopSpeed){
-                    clip=gait(travelSpeed,false);
-                    phase=std::fmod(phase+dt*std::clamp(travelSpeed/95,.6,2.27),1.);
-                    progress=phase;
-                }else if(quiet>.65)hz=30;
+            double ax=p.x-x,ay=p.y-y;
+            if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s){
+                double yaw=std::atan2(ax,ay/.55);
+                angle+=std::clamp(std::remainder(yaw-angle,tau),-14*dt,14*dt);
+                angle=std::remainder(angle,tau);
             }
+            double gap=(drag?48:36)*s;
+            double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
+            bound(tx,ty,s);
+            double follow=1-std::exp(-dt*(drag?28:15));
+            if(rejoining){
+                double distance=std::hypot(tx-x,ty-y);
+                double ramp=ease((t-followAfter)/.22);
+                if(distance>0)follow=std::min(follow,1100*s*dt/distance)*ramp;
+                if(ramp>=1 && distance<=60*s){rejoining=false;lastMove=t;}
+            }
+            double stepX=(tx-x)*follow,stepY=(ty-y)*follow;
+            x+=stepX;y+=stepY;
+            travelSpeed+=(std::hypot(stepX,stepY)/(s*dt)-travelSpeed)*(1-std::exp(-dt*18));
+            if(drag){
+                pushSpeed+=(std::hypot(dx,dy)/(s*dt)-pushSpeed)*(1-std::exp(-dt*23));
+                clip=gait(pushSpeed,true);
+                if(pushSpeed>stopSpeed){
+                    pushPhase=std::fmod(pushPhase+dt*std::clamp(pushSpeed/95,.6,2.27),1.);
+                    progress=pushPhase;
+                }
+            }else if(t-actionTime<duration){
+                clip=action;progress=(t-actionTime)/duration;
+            }else if(travelSpeed>stopSpeed){
+                clip=gait(travelSpeed,false);
+                phase=std::fmod(phase+dt*std::clamp(travelSpeed/95,.6,2.27),1.);
+                progress=phase;
+            }else if(quiet>.65)hz=30;
         }
+        sleeping=clip.first==black_sleep.first;
         int id=frame(clip,angle,progress)+(orange?coatOffset:0);
         cat.show(atlas,id,s/2,x,y);
         if(drag || t-released<.9){
