@@ -19,10 +19,21 @@
 
 ### Windows 的步态和睡姿
 
-- **移动和推球**会随速度切换小碎步、慢走、快走和跑步。停步后，小猫先保持最后的朝向，约两秒后走回休息点坐下。
-- **休息时**先坐一会儿，再起身慢慢转一圈，抬着头趴下。黑猫会揣起前爪，橘猫会把前爪伸在身前。此时移动鼠标，小猫会直接起身跟上。
-- **入睡时**会缓缓低头、收爪并蜷起身体，睡稳后飘出 Z。大约每隔 30–54 秒轻轻翻身，在蜷睡和横着仰睡之间轮换。
-- **醒来时**先伸前爪、压低胸口。指针移得快或离得远时，小猫短跑起步，随后接回平时的追逐。指针在近处慢移时，小猫会再一起伸展两条后腿，然后慢步跟上。
+- **移动和推球**会随速度切换小碎步、慢走、快走和跑步。停步后，小猫稍等一会儿就会走回休息点坐下。
+
+  <img src="Assets/preview/run.png" width="46%" alt="黑猫跑起来"> <img src="Assets/preview/push-yarn.png" width="46%" alt="橘猫推毛线球">
+
+- **休息时**先坐一会儿，再起身慢慢转一圈，抬着头趴下。黑猫和橘猫会有不同的表现。此时移动鼠标，小猫会直接起身跟上。
+
+  <img src="Assets/preview/black-loaf.png" width="46%" alt="黑猫揣手趴着"> <img src="Assets/preview/orange-rest.png" width="46%" alt="橘猫伸着前爪趴下">
+
+- **入睡时**会缓缓低头、收爪并蜷起身体。隔一段时间后，小猫会换成更放松的睡姿。
+
+  <img src="Assets/preview/curled-sleep.png" width="46%" alt="黑猫蜷着睡觉"> <img src="Assets/preview/belly-up-sleep.png" width="46%" alt="橘猫露出肚皮仰睡">
+
+- **醒来时**小猫会伸个懒腰，有时还会慵懒地多伸展一会儿，再慢慢跟上。
+
+  <img src="Assets/preview/front-stretch.png" width="46%" alt="橘猫压低胸口伸前爪"> <img src="Assets/preview/rear-stretch.png" width="46%" alt="黑猫同时伸展两条后腿">
 
 ## 设置与刷新率
 
