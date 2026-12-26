@@ -10,17 +10,19 @@
 #include <memory>
 #include "graphics.h"
 #include "laser.h"
+#include "update_ui.h"
 
 constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
-constexpr double restDelaySeconds=2;
-constexpr double sitDownSeconds=.45, sitSeconds=1.8, standUpSeconds=.4;
+constexpr double restDelaySeconds=5;
+constexpr double sitDownSeconds=.45, sitSeconds=5, standUpSeconds=.4;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
-constexpr double wakeSeconds=1.7, rearStretchSeconds=1.35;
+constexpr double wakeSeconds=1.5, slowWakeSeconds=3.4, rearStretchSeconds=2.7;
 constexpr double fastWakeLaunchSeconds=.24;
-constexpr double lyingSeconds=3.5, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
+constexpr double lyingSeconds=13, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
-constexpr double fastWakeCursorDistance=240; // DPI-normalized pixels.
+constexpr double fastWakeCursorDistance=360; // DPI-normalized pixels.
+constexpr double slowWakeSpeed=150; // DPI-normalized pixels per second.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 constexpr std::array<int,4> opacityOptions{100,75,50,25};
 
@@ -74,7 +76,7 @@ struct Pet {
     double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
-    double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1;
+    double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1,wakeProgress=0,wakeFrameTime=0;
     bool rejoining=false,slowWakeFollow=false,fastWakeLaunch=false;
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
     bool walkHome=false,sleeping=false;
@@ -103,10 +105,16 @@ struct Pet {
     void play(Clip clip,double seconds,double t){
         if(holdsPosition(t))return;
         if(sleeping){
-            clip=sleepRoll>0?black_sleepTurn:black_wake;
-            seconds=sleepRoll>0?.9*sleepRoll:wakeSeconds;
+            if(sleepRoll>0 && sleepRoll<1){
+                clip=black_sleepTurn;
+                seconds=.9*std::min(sleepRoll,1-sleepRoll);
+            }else{
+                clip=sleepRoll==1?black_wakeFromBack:black_wake;
+                seconds=wakeSeconds;
+            }
             sleeping=false;
             wakeCursorSpeed=0;wakeSampleTime=-1;
+            wakeProgress=0;wakeFrameTime=t;
         }else if(lyingDown){
             dozeRewindSeconds=dozing?.25*lieProgress:0;
             riseProgress=dozing?1:lieProgress;
@@ -116,7 +124,7 @@ struct Pet {
         }
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
         if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first ||
-           clip.first==black_sleepTurn.first || clip.first==black_lieDown.first){
+           clip.first==black_wakeFromBack.first || clip.first==black_sleepTurn.first || clip.first==black_lieDown.first){
             followAfter=clip.first==black_lieDown.first?t:t+seconds;
             rejoining=true;
             slowWakeFollow=fastWakeLaunch=false;
@@ -128,19 +136,33 @@ struct Pet {
         }
     }
     void sampleWakeCursor(POINT p,double t){
-        if(!rejoining || (action.first!=black_wake.first && action.first!=black_sleepTurn.first && !slowWakeFollow))return;
+        const bool stretchingFront=action.first==black_wake.first || action.first==black_wakeFromBack.first;
+        const bool finishingRoll=action.first==black_sleepTurn.first;
+        if(!rejoining || (!stretchingFront && !finishingRoll && !slowWakeFollow))return;
         if(wakeSampleTime>=0 && t>wakeSampleTime){
             double dt=t-wakeSampleTime;
             double speed=std::hypot(double(p.x)-wakeCursor.x,double(p.y)-wakeCursor.y)/(dpi*dt);
             wakeCursorSpeed+=(speed-wakeCursorSpeed)*(1-std::exp(-dt/.12));
         }
         wakeSampleTime=t;wakeCursor=p;
-        if(t<followAfter)return;
-        const bool fastChase=wakeCursorSpeed>=fastWakeCursorSpeed ||
-            std::hypot(double(p.x)-x,double(p.y)-y)>=fastWakeCursorDistance*dpi;
-        if(action.first==black_sleepTurn.first){
-            action=black_wake;actionTime=t;duration=wakeSeconds;followAfter=t+duration;
-        }else if(action.first==black_wake.first){
+        const bool tooFar=std::hypot(double(p.x)-x,double(p.y)-y)>=fastWakeCursorDistance*dpi;
+        if(finishingRoll){
+            if(t>=followAfter){
+                action=sleepRoll>.5?black_wakeFromBack:black_wake;
+                actionTime=wakeFrameTime=t;
+                duration=tooFar || wakeCursorSpeed>=fastWakeCursorSpeed?wakeSeconds:slowWakeSeconds;
+                followAfter=t+duration;
+            }
+            return;
+        }
+        const bool fastChase=tooFar || (stretchingFront?wakeCursorSpeed>=fastWakeCursorSpeed:
+                                      wakeCursorSpeed>1.25*slowWakeSpeed);
+        if(stretchingFront){
+            duration=fastChase?wakeSeconds:slowWakeSeconds;
+            wakeProgress=std::min(1.,wakeProgress+std::max(0.,t-wakeFrameTime)/duration);
+            wakeFrameTime=t;
+            followAfter=t+(1-wakeProgress)*duration;
+            if(wakeProgress<1)return;
             if(!fastChase){
                 action=black_wakeRearStretch;actionTime=t;duration=rearStretchSeconds;
                 followAfter=t+duration;
@@ -149,10 +171,10 @@ struct Pet {
                 action={};duration=0;
                 fastWakeLaunch=true;
             }
-        }else if(fastChase){
+        }else if(t>=followAfter && fastChase){
             slowWakeFollow=false;
             fastWakeLaunch=true;
-            followAfter=t;
+            followAfter=t-fastWakeLaunchSeconds;
         }
     }
     void drop(double t){
@@ -298,7 +320,8 @@ struct Pet {
         int hz=maxRefreshHz;
         if(holdsPosition(t)){
             clip=action;progress=(t-actionTime)/duration;
-            if(clip.first==black_sleepTurn.first)progress=sleepRoll*(1-progress);
+            if(clip.first==black_wake.first || clip.first==black_wakeFromBack.first)progress=wakeProgress;
+            if(clip.first==black_sleepTurn.first)progress=sleepRoll+((sleepRoll>.5?1.:0.)-sleepRoll)*progress;
         }else if(!drag && !rejoining && t-actionTime>=duration && quiet>=restDelaySeconds &&
                  (restStart>=0 || travelSpeed<stopSpeed)){
             double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
@@ -326,9 +349,10 @@ struct Pet {
             }else if(rejoining){
                 double distance=std::hypot(tx-x,ty-y);
                 double ramp=ease((t-followAfter)/.22);
-                double limit=slowWakeFollow?std::max(90*s,wakeCursorSpeed*dpi+45*s):1100*s;
+                double limit=slowWakeFollow?slowWakeSpeed*dpi:1100*s;
                 if(distance>0)follow=std::min(follow,limit*dt/distance)*ramp;
-                if(ramp>=1 && distance<=(slowWakeFollow?6*s:60*s)){
+                const bool caught=slowWakeFollow?distance<=6*s && wakeCursorSpeed<=stopSpeed:distance<=60*s;
+                if(ramp>=1 && caught){
                     rejoining=slowWakeFollow=false;lastMove=t;
                 }
             }
@@ -387,6 +411,7 @@ struct Pet {
 struct App {
     Pet pet;
     Laser laser;
+    update::Dialog updater;
     NOTIFYICONDATA tray{};
     HWND control=nullptr;
     HANDLE timer=nullptr;
@@ -451,7 +476,7 @@ struct App {
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         constexpr UINT highPerformanceItem=5;
-        constexpr UINT startupItem=6, opacityItem=200;
+        constexpr UINT startupItem=6, updateItem=7, opacityItem=200;
         HMENU opacityMenu=CreatePopupMenu();
         for(unsigned i=0;i<opacityOptions.size();++i){
             const int value=opacityOptions[i];
@@ -467,6 +492,7 @@ struct App {
         const DWORD attributes=GetFileAttributesW(shortcut.c_str());
         const bool startsOnLogin=attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY);
         add(startupItem,L"开机自启动",startsOnLogin);
+        add(updateItem,L"检查更新");
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(3,paused?L"恢复猫猫光标":L"暂停并恢复系统指针");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
@@ -481,7 +507,8 @@ struct App {
         if(id==startupItem && !setStartupShortcut(shortcut,!startsOnLogin)){
             MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
         }
-        if(id && id!=startupItem)settings(true);
+        if(id==updateItem)updater.show(control);
+        if(id && id!=startupItem && id!=updateItem)settings(true);
         dirty=true;
     }
     void input(HRAWINPUT h){
@@ -508,6 +535,10 @@ struct App {
     static LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         auto self=reinterpret_cast<App*>(GetWindowLongPtr(w,GWLP_USERDATA));
         if(self)try{
+            if(msg==update::readyMessage){
+                if(self->updater.install(self->laser.guard))self->quit=true;
+                return 0;
+            }
             if(msg==WM_INPUT)self->input(reinterpret_cast<HRAWINPUT>(lp));
             if(msg==WM_DISPLAYCHANGE || (msg==WM_DPICHANGED && w==self->control)){
                 self->pet.screenDirty=true;
@@ -562,7 +593,7 @@ struct App {
         if(timer)CloseHandle(timer);
         for(auto w:{pet.cat.hwnd,pet.yarn.hwnd,control})if(w)DestroyWindow(w);
     }
-    void run(){
+    void run(HANDLE ready=nullptr,HANDLE helper=nullptr){
         double last=-1,deadline=0,armed=-1,report=0,shortest=1;
         int frames=0,total=0,peakHz=0;
         HANDLE waits[]{timer,laser.guard};
@@ -571,6 +602,7 @@ struct App {
         while(!quit){
             MSG msg;
             for(int i=0;i<64 && PeekMessage(&msg,nullptr,0,0,PM_REMOVE);++i){
+                if(updater.translate(msg))continue;
                 TranslateMessage(&msg);DispatchMessage(&msg);
             }
             if(quit)break;
@@ -610,6 +642,14 @@ struct App {
                         double dt=std::clamp(t-last,.001,.1);
                         double period=pet.render(p,t,dt);
                         if(!benchmark)laser.set(pet.drag?2:1);
+                        if(ready){
+                            SetEvent(ready);
+                            ready=nullptr;
+                        }
+                        if(helper){
+                            update::cleanHelper(helper);
+                            helper=nullptr;
+                        }
                         if(total)shortest=std::min(shortest,t-last);
                         ++total;++frames;last=t;deadline=t+std::max(interval,period);
                         if(!benchmark&&t-report>=2){
@@ -638,6 +678,13 @@ struct App {
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8))return guardMain(args);
     if(!wcscmp(args,L"--restore"))return restoreScheme()?0:1;
+    wchar_t readyText[32]{},helperText[32]{};
+    const bool updated=swscanf_s(args,L"--update-ready %31ls %31ls",readyText,32u,helperText,32u)==2;
+    const bool cleanup=!updated && swscanf_s(args,L"--update-cleanup %31ls",helperText,32u)==1;
+    update::Handle ready(updated?update::parseHandle(readyText):nullptr);
+    update::Handle helper(updated||cleanup?update::parseHandle(helperText):nullptr);
+    if(ready)SetHandleInformation(ready.get(),HANDLE_FLAG_INHERIT,0);
+    if(helper)SetHandleInformation(helper.get(),HANDLE_FLAG_INHERIT,0);
     int benchmarkHz=!wcscmp(args,L"--benchmark 120")?maxRefreshHz:
                     !wcscmp(args,L"--benchmark 60")?defaultRefreshHz:0;
     bool benchmark=benchmarkHz || !wcscmp(args,L"--benchmark");
@@ -649,7 +696,8 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     try{
         App app;
         app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
-        app.init(instance);app.run();
+        app.init(instance);
+        app.run(ready && helper?ready.get():nullptr,helper.get());
     }catch(...){
         code=1;
         if(!*args)MessageBox(nullptr,L"猫猫光标运行失败，已尝试恢复系统指针。",L"猫猫光标",MB_ICONERROR);

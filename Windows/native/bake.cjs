@@ -253,14 +253,27 @@ for(const coat of ['black','orange']) {
     frontStretch.legFR.z=46;
     frontStretch.legBL.z=-23;
     frontStretch.legBR.z=-22;
-    clip(coat+'_wake',1,64,(_,f,n)=>{
-        const t=f/(n-1);
-        let pose;
-        if(t<.32)pose=CatPose.lerp(sleeping,rise,ease(t/.32));
-        else if(t<.64)pose=CatPose.lerp(rise,frontStretch,ease((t-.32)/.32));
-        else pose=CatPose.lerp(frontStretch,standing,ease(Math.max(0,(t-.80)/.20)));
-        drawPose(pose,restYaw,f===0?bedtimeBounds:undefined);
-    });
+    for(const [name,initial] of [['wake',sleeping],['wakeFromBack',bellyUp]]){
+        clip(coat+'_'+name,1,76,(_,f,n)=>{
+            const t=f/(n-1);
+            let pose;
+            if(t<.32){
+                const u=ease(t/.32);
+                pose=CatPose.lerp(initial,rise,u);
+                if(initial===bellyUp){
+                    const tuck=Math.sin(Math.PI*u);
+                    pose.legFL.z+=7*tuck;
+                    pose.legFR.z+=5*tuck;
+                    pose.head.y+=4*tuck;
+                }
+            }else if(t<.64){
+                pose=CatPose.lerp(rise,frontStretch,ease((t-.32)/.32));
+            }else{
+                pose=CatPose.lerp(frontStretch,standing,ease(Math.max(0,(t-.80)/.20)));
+            }
+            drawPose(pose,restYaw,f===0?bedtimeBounds:undefined);
+        });
+    }
     clip(coat+'_wakeRearStretch',1,48,(_,f,n)=>{
         const t=f/(n-1);
         const pose=idle.pose(0);
