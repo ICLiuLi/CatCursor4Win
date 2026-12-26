@@ -279,7 +279,7 @@ for(const coat of ['black','orange']) {
     const proneTail=settleTail(1,undefined,1);
     const earFlick=t=>ease(Math.min(1,t/.24,(1-t)/.54));
     const earPose=(side,t)=>{
-        const flick=earFlick(t);
+        const flick=earFlick(Math.min(1,t/.45));
         const pose=CatPose.make(lying);
         pose[side].pitch+=.27*flick;
         pose[side].splay+=.35*flick;
@@ -288,9 +288,9 @@ for(const coat of ['black','orange']) {
     };
     const earTail=(side,t)=>(tail,radius)=>{
         proneTail(tail,radius);
-        // Let the tip answer the ear a beat later without lifting it off the floor.
-        const delayed=Math.max(0,(t-.15)/.85);
-        bendTailTip(tail,side*.43*earFlick(delayed));
+        // Start the tail once the ear is back at rest, keeping the tip on the floor.
+        const tailPhase=Math.max(0,2*t-1);
+        bendTailTip(tail,side*.43*earFlick(tailPhase));
     };
     const forelegsLowered=CatPose.make(lying);
     Object.assign(forelegsLowered.pelvis,{y:25,z:-18});
@@ -328,8 +328,8 @@ for(const coat of ['black','orange']) {
     const bedtimeClips=[
         ['lieDown',lieDownFrames,lieDownPose,false,t=>ease(Math.max(0,(t-.72)/.28)),
             t=>settleTail(ease(Math.max(0,(t-.48)/.52)),undefined,1)],
-        ['earFlickLeft',12,t=>earPose('earL',t),false,()=>1,t=>earTail(1,t)],
-        ['earFlickRight',12,t=>earPose('earR',t),false,()=>1,t=>earTail(-1,t)],
+        ['earFlickLeft',19,t=>earPose('earL',t),false,()=>1,t=>earTail(1,t)],
+        ['earFlickRight',19,t=>earPose('earR',t),false,()=>1,t=>earTail(-1,t)],
         ['doze',27,dozePose,false,t=>1-ease(t),t=>settleTail(1,undefined,1-ease(t))],
         ['sleep',sleepFrames,t=>sleepPose(sleeping,t),true,null,()=>sleepTail],
         ['sleepTurn',turnFrames,turnPose,false,null,t=>settleTail(1,ease(t))],

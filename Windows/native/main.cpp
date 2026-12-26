@@ -18,7 +18,7 @@ constexpr double restDelaySeconds=5;
 constexpr double stopSwaySeconds=2.4;
 constexpr double sitDownSeconds=.45, sitSeconds=15, standUpSeconds=.4;
 constexpr double firstSitSway=2.5, secondSitSway=9.1, sitSwaySeconds=3.4;
-constexpr double earFlickSeconds=.38;
+constexpr double earReactionSeconds=.6;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
 constexpr double wakeSeconds=1.5, slowWakeSeconds=3.4, rearStretchSeconds=2.7;
 constexpr double fastWakeLaunchSeconds=.24;
@@ -90,7 +90,7 @@ struct Pet {
     double riseProgress=0,riseLeadInSeconds=0,riseLeadInFrom=0,riseLeadInTo=0;
     int sleepLoopsBeforeTurn=0;
     bool sleepingOnBack=false;
-    double firstEarFlick=0,earFlickInterval=0;
+    double firstEarFlick=0,earReactionPause=0;
     bool firstEarLeft=false;
     std::mt19937 random{std::random_device{}()};
     double lastTurn=-10;
@@ -133,8 +133,9 @@ struct Pet {
             }else if(lyingClip.first==black_doze.first){
                 riseLeadInSeconds=.25*lieProgress;
             }else{
-                riseLeadInTo=lieProgress>.5?1:0;
-                riseLeadInSeconds=earFlickSeconds*std::abs(riseLeadInTo-lieProgress);
+                // The ears and tail are both at rest halfway through the reaction.
+                riseLeadInTo=std::round(lieProgress*2)*.5;
+                riseLeadInSeconds=earReactionSeconds*std::abs(riseLeadInTo-lieProgress);
             }
             clip=black_lieDown;
             seconds=riseLeadInSeconds+.5*std::max(riseProgress,.05);
@@ -253,7 +254,7 @@ struct Pet {
             restStart=t;restX=x;restY=y;restAngle=angle;
             sleepPoseStart=-1;sleepRoll=0;sleepingOnBack=false;
             firstEarFlick=std::uniform_real_distribution<double>(2.5,3.5)(random);
-            earFlickInterval=std::uniform_real_distribution<double>(3.2,3.9)(random);
+            earReactionPause=std::uniform_real_distribution<double>(2.6,3.3)(random);
             firstEarLeft=std::bernoulli_distribution(.5)(random);
             double distance=std::hypot(homeX-x,homeY-y);
             walkHome=distance>2*s;
@@ -304,12 +305,13 @@ struct Pet {
             const double lyingTime=elapsed-lieDownEnd;
             const double sinceFirst=lyingTime-firstEarFlick;
             if(sinceFirst>=0){
-                const int flick=int(sinceFirst/earFlickInterval);
-                const double start=firstEarFlick+flick*earFlickInterval;
+                const double period=earReactionSeconds+earReactionPause;
+                const int flick=int(sinceFirst/period);
+                const double start=firstEarFlick+flick*period;
                 const double age=lyingTime-start;
-                if(age<earFlickSeconds && start+earFlickSeconds<=lyingSeconds){
+                if(age<earReactionSeconds && start+earReactionSeconds<=lyingSeconds){
                     clip=(firstEarLeft==(flick%2==0))?black_earFlickLeft:black_earFlickRight;
-                    progress=age/earFlickSeconds;hz=30;
+                    progress=age/earReactionSeconds;hz=30;
                 }
             }
         }else if(elapsed<lieDownEnd+lyingSeconds+dozeSeconds){
