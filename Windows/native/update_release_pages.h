@@ -95,7 +95,7 @@ inline std::string releasePageNotes(std::string_view body){
     throw std::runtime_error("Incomplete release notes");
 }
 
-inline bool appendReleasePage(std::string_view html,const Version& current,std::vector<Release>& result){
+inline bool appendReleasePage(std::string_view html,const Version& current,std::vector<Release>& result,Edition edition){
     constexpr std::string_view marker="<section id=\"release-";
     constexpr std::string_view notesMarker="data-test-selector=\"body-content\"";
     const auto pagination=html.find("<div class=\"paginate-container");
@@ -123,7 +123,7 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
                 require(body!=std::string_view::npos);
                 release.notes=releasePageNotes(section.substr(body+1));
             }
-            release.path=packagePath(release.tag);
+            release.path=packagePath(release.tag,edition);
             result.push_back(std::move(release));
         }
         list.remove_prefix(sectionEnd+sizeof("</section>")-1);
@@ -134,29 +134,38 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
     return html.substr(pagination,end-pagination).find("rel=\"next\"")!=std::string_view::npos;
 }
 
-inline std::vector<Release> webReleases(const Version& current,const std::atomic<bool>& cancelled){
+inline std::string webPackageDigest(const Release& release,bool allowMissing=false);
+
+inline std::vector<Release> webReleases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
     std::vector<Release> result;
     for(unsigned page=1;page<=60;++page){
         require(!cancelled);
         Download request(github,wide(releaseRoot)+L"?page="+std::to_wstring(page),false);
-        if(!appendReleasePage(readText(request),current,result)){
+        if(!appendReleasePage(readText(request),current,result,edition)){
             sortReleases(result);
+            for(auto& release:result){
+                require(!cancelled);
+                release.digest=webPackageDigest(release,true);
+            }
+            result.erase(std::remove_if(result.begin(),result.end(),
+                [](const Release& release){return release.digest.empty();}),result.end());
             return result;
         }
     }
     throw std::runtime_error("Too many release pages");
 }
 
-inline std::vector<Release> releases(const Version& current,const std::atomic<bool>& cancelled){
+inline std::vector<Release> releases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
     try{
-        return apiReleases(current,cancelled);
+        return apiReleases(current,cancelled,edition);
     }catch(const std::runtime_error&){
-        return webReleases(current,cancelled);
+        return webReleases(current,cancelled,edition);
     }
 }
 
-inline std::string releasePageDigest(std::string_view html,const std::string& path){
+inline std::string releasePageDigest(std::string_view html,const std::string& path,bool allowMissing=false){
     const auto link=html.find("<a href=\""+path+"\"");
+    if(link==std::string_view::npos && allowMissing)return {};
     require(link!=std::string_view::npos);
     const auto item=html.rfind("<li ",link);
     const auto end=html.find("</li>",link);
@@ -177,8 +186,8 @@ inline std::string releasePageDigest(std::string_view html,const std::string& pa
     return std::string(digest);
 }
 
-inline std::string webPackageDigest(const Release& release){
+inline std::string webPackageDigest(const Release& release,bool allowMissing){
     Download request(github,wide(std::string(releaseRoot)+"/expanded_assets/"+release.tag),false);
-    return releasePageDigest(readText(request),release.path);
+    return releasePageDigest(readText(request),release.path,allowMissing);
 }
 }

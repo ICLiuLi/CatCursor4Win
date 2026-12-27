@@ -37,20 +37,28 @@ constexpr double slowWakeSpeed=150; // DPI-normalized pixels per second.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 constexpr std::array<int,4> opacityOptions{100,75,50,25};
 
-enum class Coat { Black, Orange, Silver, Devon, Longhair };
+enum class Coat {
+    Black, Orange,
+#ifdef CATCURSOR_FULL
+    Silver, Devon, Longhair,
+#endif
+};
 struct CoatOption {Coat coat;const char* key;const wchar_t* label;UINT menu;};
 constexpr CoatOption coatOptions[]={
     {Coat::Black,"black",L"黑猫",1},
     {Coat::Orange,"orange",L"橘猫",2},
+#ifdef CATCURSOR_FULL
     {Coat::Silver,"silver",L"银渐层",8},
     {Coat::Devon,"devon",L"三花德文",9},
     {Coat::Longhair,"longhair",L"蓝灰英长",10},
+#endif
 };
 
 struct BreedSleepPose {
     Clip sleep, turn, wake, recover, rear, rearRecover;
     double turnSeconds, recoverSeconds, rearSeconds, rearRecoverSeconds;
 };
+#ifdef CATCURSOR_FULL
 constexpr BreedSleepPose devonSleepPoses[]={
     {devon_sleep0,devon_turn0,devon_wake0,devon_recover0,devon_stretchRear0,devon_rearRecover0,
         devon_turn0Seconds,devon_recover0Seconds,devon_stretchRear0Seconds,devon_rearRecover0Seconds},
@@ -65,12 +73,16 @@ constexpr BreedSleepPose longhairSleepPoses[]={
     {longhair_sleep2,longhair_turn2,longhair_wake2,longhair_recover2,longhair_stretchRear2,longhair_rearRecover2,
         longhair_turn2Seconds,longhair_recover2Seconds,longhair_stretchRear2Seconds,longhair_rearRecover2Seconds},
 };
+#endif
 struct BreedRest {
     Clip sitDown,sit,lieDown,prone,chinLower,chinDown,doze,lookLeft,lookRight,followSit,followProne,followChin,jump;
     double sitDownSeconds,lieSeconds,dozeSeconds,lookSeconds,followSitSeconds,followProneSeconds,followChinSeconds,jumpSeconds;
     const BreedSleepPose* sleep;
     int sleepCount;
+    double chinLowerSeconds=0;
+    double boardApproach=.25,boardExitX=0,boardExitY=0,boardTop=0,boardRight=0;
 };
+#ifdef CATCURSOR_FULL
 constexpr BreedSleepPose silverSleepPoses[]={
     {silver_sleep,silver_curlUp,silver_wakeProne,silver_recoverProne,silver_stretchRearProne,silver_rearRecoverProne,
         silver_curlUpSeconds,silver_recoverProneSeconds,silver_stretchRearProneSeconds,silver_rearRecoverProneSeconds},
@@ -84,19 +96,24 @@ constexpr BreedRest silverRest{
     {},{},silver_followFromSit,silver_followFromProne,silver_followFromChinDown,{},
     silver_sitDownSeconds,silver_lieDownSeconds,silver_dozeSeconds,0,
     silver_followFromSitSeconds,silver_followFromProneSeconds,silver_followFromChinDownSeconds,0,silverSleepPoses,3,
+    silver_lowerChinSeconds,
 };
 constexpr BreedRest devonRest{
     devon_sitDown,devon_sit,devon_lieDown,devon_prone,{},{},devon_doze,
     devon_lookLeft,devon_lookRight,devon_followFromSit,devon_followFromProne,{},devon_jumpAfterWake,
     devon_sitDownSeconds,devon_lieDownSeconds,devon_dozeSeconds,devon_lookLeftSeconds,
     devon_followFromSitSeconds,devon_followFromProneSeconds,0,devon_jumpAfterWakeSeconds,devonSleepPoses,2,
+    0,devon_boardApproach,devon_boardExitX,devon_boardExitY,devon_boardTop,devon_boardRight,
 };
+constexpr double breedFastFrontSeconds=silver_wakeProneSeconds, breedSlowFrontSeconds=silver_slowFrontSeconds;
+constexpr double breedStretchHoldSeconds=silver_frontHoldSeconds;
 constexpr BreedRest longhairRest{
     longhair_sitDown,longhair_sit,longhair_lieDown,longhair_prone,{},{},longhair_doze,
     longhair_lookLeft,longhair_lookRight,longhair_followFromSit,longhair_followFromProne,{},{},
     longhair_sitDownSeconds,longhair_lieDownSeconds,longhair_dozeSeconds,longhair_lookLeftSeconds,
     longhair_followFromSitSeconds,longhair_followFromProneSeconds,0,0,longhairSleepPoses,3,
 };
+#endif
 
 std::wstring startupShortcut(){
     PWSTR folder=nullptr;
@@ -247,13 +264,17 @@ struct Pet {
         sleepLoopsBeforeTurn=std::uniform_int_distribution<int>(30,54)(random);
     }
     const BreedRest* breedRest() const {
+#ifdef CATCURSOR_FULL
         switch(coat){
         case Coat::Silver:return &silverRest;
         case Coat::Devon:return &devonRest;
         case Coat::Longhair:return &longhairRest;
-        default:return nullptr;
+        default:break;
         }
+#endif
+        return nullptr;
     }
+#ifdef CATCURSOR_FULL
     bool breedTurning(Clip clip) const {
         return clip.first==breedRest()->sleep[breedSleepIndex].turn.first;
     }
@@ -263,7 +284,7 @@ struct Pet {
     }
     void startBreedWake(double t){
         wakeProgress=0;wakeFrameTime=t;wakeHoldUntil=0;
-        startBreedAction(BreedAction::FrontStretch,breedRest()->sleep[breedSleepIndex].wake,t,silver_slowFrontSeconds);
+        startBreedAction(BreedAction::FrontStretch,breedRest()->sleep[breedSleepIndex].wake,t,breedSlowFrontSeconds);
     }
     void interruptBreedRest(double t){
         const auto& breed=*breedRest();
@@ -284,7 +305,7 @@ struct Pet {
                 lead=(1-restProgress)*breed.sitDownSeconds;
             }else if(restClip.first==breed.lieDown.first){
                 breedLeadFrom=restProgress;
-                fromSit=restProgress<(breed.jump.count?devon_boardApproach:.25);
+                fromSit=restProgress<breed.boardApproach;
                 breedLeadTo=fromSit?0:1;
                 lead=std::abs(breedLeadTo-restProgress)*(breed.jump.count?breed.lieSeconds:.65);
             }else if(breed.chinLower.count && restClip.first==breed.chinLower.first){
@@ -308,6 +329,7 @@ struct Pet {
         }
         sleeping=seated=lyingDown=false;
     }
+#endif
     void measureWakeCursor(POINT p,double t){
         if(wakeSampleTime>=0 && t>wakeSampleTime){
             const double dt=t-wakeSampleTime;
@@ -316,6 +338,7 @@ struct Pet {
         }
         wakeSampleTime=t;wakeCursor=p;
     }
+#ifdef CATCURSOR_FULL
     void sampleBreedWake(POINT p,double t){
         if(!rejoining)return;
         measureWakeCursor(p,t);
@@ -334,15 +357,15 @@ struct Pet {
             }
             break;
         case BreedAction::FrontStretch: {
-            const double seconds=fast?silver_wakeProneSeconds:silver_slowFrontSeconds;
+            const double seconds=fast?breedFastFrontSeconds:breedSlowFrontSeconds;
             if(wakeProgress<1){
                 const double reachedAt=wakeFrameTime+(1-wakeProgress)*seconds;
                 if(t<reachedAt){
                     wakeProgress+=(t-wakeFrameTime)/seconds;
-                    followAfter=reachedAt+silver_frontHoldSeconds;
+                    followAfter=reachedAt+breedStretchHoldSeconds;
                 }else{
                     wakeProgress=1;
-                    wakeHoldUntil=reachedAt+silver_frontHoldSeconds;
+                    wakeHoldUntil=reachedAt+breedStretchHoldSeconds;
                     followAfter=wakeHoldUntil;
                 }
                 wakeFrameTime=t;
@@ -375,7 +398,7 @@ struct Pet {
             }
             break;
         case BreedAction::RearStretch:
-            if(t>=followAfter)startBreedAction(BreedAction::RearHold,pose.rear,t,silver_frontHoldSeconds);
+            if(t>=followAfter)startBreedAction(BreedAction::RearHold,pose.rear,t,breedStretchHoldSeconds);
             break;
         case BreedAction::RearHold:
             if(t>=followAfter)startBreedAction(BreedAction::RearRecover,pose.rearRecover,t,pose.rearRecoverSeconds);
@@ -400,15 +423,19 @@ struct Pet {
     void landOffBoard(){
         // Match the endpoint of the baked jump before the tracking controller takes over.
         const double scale=dpi*size/100.;
-        x+=devon_boardExitX*scale;
-        y+=devon_boardExitY*scale;
+        const auto& breed=*breedRest();
+        x+=breed.boardExitX*scale;
+        y+=breed.boardExitY*scale;
     }
+#endif
     void play(Clip clip,double seconds,double t){
         if(holdsPosition(t))return;
+#ifdef CATCURSOR_FULL
         if(breedRest() && restClip.count && (seated || lyingDown || sleeping)){
             interruptBreedRest(t);
             return;
         }
+#endif
         if(sleeping){
             if(sleepRoll>0 && sleepRoll<1){
                 clip=black_sleepTurn;
@@ -497,10 +524,12 @@ struct Pet {
         return std::min(1.,rearStretchRelease+afterHold/rearStretchRecoveryClipSeconds);
     }
     void sampleWakeCursor(POINT p,double t){
+#ifdef CATCURSOR_FULL
         if(breedRest() && (breedAction!=BreedAction::None || slowWakeFollow)){
             sampleBreedWake(p,t);
             return;
         }
+#endif
         const bool stretchingFront=action.first==black_wake.first || action.first==black_wakeFromBack.first;
         const bool finishingRoll=action.first==black_sleepTurn.first;
         if(!rejoining || (!stretchingFront && !finishingRoll && !slowWakeFollow))return;
@@ -609,8 +638,8 @@ struct Pet {
         }else if(elapsed<dozeAt){
             clip=breed.prone;progress=0;hz=10;
             if(breed.chinLower.count && elapsed>=chinAt){
-                if(elapsed<chinAt+silver_lowerChinSeconds){
-                    clip=breed.chinLower;progress=(elapsed-chinAt)/silver_lowerChinSeconds;hz=30;
+                if(elapsed<chinAt+breed.chinLowerSeconds){
+                    clip=breed.chinLower;progress=(elapsed-chinAt)/breed.chinLowerSeconds;hz=30;
                 }else clip=breed.chinDown;
             }else if(breed.lookLeft.count && elapsed>=proneAt+firstEarFlick){
                 const double period=breed.lookSeconds+earReactionPause;
@@ -773,9 +802,9 @@ struct Pet {
                  (restStart>=0 || travelSpeed<stopSpeed)){
             double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
             bound(homeX,homeY,s);
-            if(coat==Coat::Devon){
-                homeX=std::min(homeX,area.right-std::min(devon_boardRight*s,(area.right-area.left)/2.));
-                homeY=std::max(homeY,area.top+std::min(devon_boardTop*s,(area.bottom-area.top)/2.));
+            if(breed && breed->jump.count){
+                homeX=std::min(homeX,area.right-std::min(breed->boardRight*s,(area.right-area.left)/2.));
+                homeY=std::max(homeY,area.top+std::min(breed->boardTop*s,(area.bottom-area.top)/2.));
             }
             rest(t,s,homeX,homeY,clip,progress,hz);
         }else{
@@ -857,9 +886,11 @@ struct Pet {
         int id=frame(clip,angle,progress);
         if(id<coatOffset){
             if(coat==Coat::Orange)id+=coatOffset;
+#ifdef CATCURSOR_FULL
             if(coat==Coat::Silver)id+=silverOffset;
             if(coat==Coat::Devon)id+=devonOffset;
             if(coat==Coat::Longhair)id+=longhairOffset;
+#endif
         }
         cat.show(atlas,id,s/2,x,y,(255*opacityPercent+50)/100);
         if(drag || t-released<.9){
@@ -950,7 +981,7 @@ struct App {
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         constexpr UINT highPerformanceItem=5;
-        constexpr UINT startupItem=6, updateItem=7, opacityItem=200;
+        constexpr UINT startupItem=6, updateItem=7, fullUpdateItem=11, opacityItem=200;
         HMENU opacityMenu=CreatePopupMenu();
         for(unsigned i=0;i<opacityOptions.size();++i){
             const int value=opacityOptions[i];
@@ -967,6 +998,7 @@ struct App {
         const bool startsOnLogin=attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY);
         add(startupItem,L"开机自启动",startsOnLogin);
         add(updateItem,L"检查更新");
+        if(update::installedEdition==update::Edition::Base)add(fullUpdateItem,L"更新为完整包");
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(3,paused?L"恢复猫猫光标":L"暂停并恢复系统指针");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
@@ -985,12 +1017,12 @@ struct App {
                 MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
             }
         }
-        if(id==updateItem){
+        if(id==updateItem || id==fullUpdateItem){
             if(isTemporaryExecutable(update::executablePath())){
                 MessageBoxW(control,L"请先把程序解压到常用目录，再检查更新。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
-            }else updater.show(control);
+            }else updater.show(control,id==fullUpdateItem?update::Edition::Full:update::installedEdition);
         }
-        if(id && id!=startupItem && id!=updateItem)settings(true);
+        if(id && id!=startupItem && id!=updateItem && id!=fullUpdateItem)settings(true);
         dirty=true;
     }
     void input(HRAWINPUT h){

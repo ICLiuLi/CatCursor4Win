@@ -9,7 +9,9 @@ require('./cat_models.cjs');
 const silverRest=require('./silver_rest.cjs');
 const breedRest=require('./breed_rest.cjs');
 const yarn = Function(fs.readFileSync('../../Resources/yarn.js','utf8')+';return createYarn()')();
-const out = process.argv[2];
+const [out, edition='base'] = process.argv.slice(2);
+if(!out || !['base','full'].includes(edition))throw Error('Usage: node bake.cjs <directory> [base|full]');
+const coats=edition==='full'?['black','orange','silver','devon','longhair']:['black','orange'];
 fs.mkdirSync(out,{recursive:true});
 const table = [], frames = [], header = [];
 const pngOffsets = new Map();
@@ -59,7 +61,7 @@ function clip(name,dirs,count,draw) {
     header.push('constexpr Clip '+name+'{'+[table.length,dirs,count].join(',')+'};');
     for(let d=0;d<dirs;d++)for(let f=0;f<count;f++)draw(tau*d/dirs,f,count);
 }
-for(const coat of ['black','orange','silver','devon','longhair']) {
+for(const coat of coats) {
     if(coat==='orange')header.push('constexpr int coatOffset = '+table.length+';');
     if(coat!=='orange' && coat!=='black')header.push('constexpr int '+coat+'Offset = '+table.length+';');
     for(const [key,dirs,count] of [

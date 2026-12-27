@@ -14,9 +14,12 @@ class Dialog {
     enum class State {checking,available,latest,networkError,downloading,downloadError,installing};
     State state=State::checking;
     bool success=false;
+    Edition target=installedEdition;
     Version current{};
     std::vector<Release> found;
     std::wstring summary,exe,stage,installer;
+
+    bool switchingEdition() const {return target!=installedEdition;}
 
     void configure(State next,const wchar_t* message,const wchar_t* left=nullptr,const wchar_t* right=L"关闭"){
         state=next;
@@ -44,8 +47,13 @@ class Dialog {
         worker=std::thread([this,dialog=window]{
             try{
                 current=fileVersion(exe);
-                found=releases(current,cancelled);
-                if(found.empty() || found.front().version==current){
+                found=releases(current,cancelled,target);
+                if(switchingEdition()){
+                    summary=found.empty()?L"暂无可用的完整包。":
+                        L"将切换到完整包 "+versionText(found.front().version)+
+                        L"，包含银渐层、三花德文和蓝灰英长。下载后会保留设置并自动重启。";
+                    if(!found.empty())appendNotes(found.front());
+                }else if(found.empty() || found.front().version==current){
                     summary=L"已经是最新版本";
                     if(!found.empty())appendNotes(found.front());
                 }else{
@@ -76,7 +84,8 @@ class Dialog {
                 Download request(github,wide(release.path),false);
                 if(!release.bytes)release.bytes=request.packageLength();
                 unpack(request,release,destination,stage,cancelled,percent);
-                require(fileVersion(stage)==release.version);
+                Edition downloaded{};
+                require(fileVersion(stage,&downloaded)==release.version && downloaded==target);
                 success=true;
             }catch(...){success=false;}
             PostMessageW(dialog,readyMessage,0,0);
@@ -93,6 +102,10 @@ class Dialog {
         }
         if(state==State::checking){
             if(!success)configure(State::networkError,L"网络异常");
+            else if(switchingEdition()){
+                if(found.empty())configure(State::latest,summary.c_str(),nullptr,L"确定");
+                else configure(State::available,summary.c_str(),L"下载完整包");
+            }
             else if(found.empty() || found.front().version==current){
                 const bool canReinstall=!found.empty() && !found.front().path.empty();
                 configure(State::latest,summary.c_str(),canReinstall?L"重新下载":nullptr,L"确定");
@@ -163,9 +176,10 @@ public:
         if(!installer.empty())DeleteFileW(installer.c_str());
     }
 
-    void show(HWND parent){
+    void show(HWND parent,Edition edition=installedEdition){
         if(window){SetForegroundWindow(window);return;}
         owner=parent;
+        target=edition;
         exe=executablePath();
         cancelled=false;success=false;
         if(!stage.empty())DeleteFileW(stage.c_str());
@@ -183,7 +197,8 @@ public:
         GetMonitorInfoW(MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST),&nearest);
         auto work=nearest.rcWork;
         const int width=std::min(620,int(work.right-work.left)),height=std::min(420,int(work.bottom-work.top));
-        window=CreateWindowExW(WS_EX_DLGMODALFRAME,cls.lpszClassName,L"检查更新",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
+        window=CreateWindowExW(WS_EX_DLGMODALFRAME,cls.lpszClassName,
+            switchingEdition()?L"更新为完整包":L"检查更新",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU,
             (work.left+work.right-width)/2,(work.top+work.bottom-height)/2,width,height,parent,nullptr,instance,this);
         require(window!=nullptr);
         auto control=[&](DWORD ex,const wchar_t* type,DWORD style,UINT id){

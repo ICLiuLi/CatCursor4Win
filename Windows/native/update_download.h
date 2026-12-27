@@ -15,7 +15,15 @@ constexpr wchar_t api[]=L"api.github.com";
 constexpr wchar_t releasePath[]=L"/repos/ICLiuLi/CatCursor4Win/releases?per_page=30&page=";
 constexpr char githubUrl[]="https://github.com";
 constexpr char releaseRoot[]="/ICLiuLi/CatCursor4Win/releases";
-constexpr char assetName[]="CatCursor-Windows-x64.zip";
+enum class Edition : unsigned { Base=0, Full=1 };
+#ifdef CATCURSOR_FULL
+constexpr Edition installedEdition=Edition::Full;
+#else
+constexpr Edition installedEdition=Edition::Base;
+#endif
+inline const char* assetName(Edition edition){
+    return edition==Edition::Full?"CatCursor-Windows-x64-Full.zip":"CatCursor-Windows-x64.zip";
+}
 constexpr uint64_t maxPackageBytes=512ull*1024*1024;
 
 inline void require(bool ok){if(!ok)throw std::runtime_error("Update failed");}
@@ -100,7 +108,7 @@ inline bool parseVersion(const std::string& tag,Version& version){
     return at==tag.size();
 }
 
-inline Version fileVersion(const std::wstring& exe){
+inline Version fileVersion(const std::wstring& exe,Edition* edition=nullptr){
     DWORD unused=0;
     DWORD bytes=GetFileVersionInfoSizeW(exe.c_str(),&unused);
     require(bytes>0 && bytes<=1024*1024);
@@ -111,6 +119,11 @@ inline Version fileVersion(const std::wstring& exe){
     require(VerQueryValueW(data.data(),L"\\",&value,&size) && size>=sizeof(VS_FIXEDFILEINFO));
     const auto& version=*static_cast<VS_FIXEDFILEINFO*>(value);
     require(version.dwSignature==VS_FFI_SIGNATURE);
+    if(edition){
+        const unsigned value=LOWORD(version.dwProductVersionLS);
+        require(value<=static_cast<unsigned>(Edition::Full));
+        *edition=static_cast<Edition>(value);
+    }
     return {HIWORD(version.dwProductVersionMS),LOWORD(version.dwProductVersionMS),HIWORD(version.dwProductVersionLS)};
 }
 
@@ -124,8 +137,8 @@ struct Release {
     uint64_t bytes=0;
 };
 
-inline std::string packagePath(const std::string& tag){
-    return std::string(releaseRoot)+"/download/"+tag+"/"+assetName;
+inline std::string packagePath(const std::string& tag,Edition edition=Edition::Base){
+    return std::string(releaseRoot)+"/download/"+tag+"/"+assetName(edition);
 }
 
 inline bool validDigest(std::string_view digest){
@@ -143,7 +156,7 @@ inline std::string field(const picojson::value& object,const char* key){
     return item.is<std::string>()?item.get<std::string>():std::string{};
 }
 
-inline std::vector<Release> apiReleases(const Version& current,const std::atomic<bool>& cancelled){
+inline std::vector<Release> apiReleases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
     std::vector<Release> result;
     for(unsigned page=1;page<=20;++page){
         require(!cancelled);
@@ -162,8 +175,8 @@ inline std::vector<Release> apiReleases(const Version& current,const std::atomic
             const auto& assets=entry.get("assets");
             if(assets.is<picojson::array>()){
                 for(const auto& asset:assets.get<picojson::array>()){
-                    if(field(asset,"name")!=assetName)continue;
-                    const auto path=packagePath(release.tag);
+                    if(field(asset,"name")!=assetName(edition) || field(asset,"state")!="uploaded")continue;
+                    const auto path=packagePath(release.tag,edition);
                     if(field(asset,"browser_download_url")!=githubUrl+path)continue;
                     const auto& size=asset.get("size");
                     if(!size.is<double>() || size.get<double>()<30 || size.get<double>()>double(maxPackageBytes))continue;
@@ -173,7 +186,7 @@ inline std::vector<Release> apiReleases(const Version& current,const std::atomic
                     break;
                 }
             }
-            result.push_back(std::move(release));
+            if(!release.path.empty())result.push_back(std::move(release));
         }
         if(entries.size()<30){
             sortReleases(result);

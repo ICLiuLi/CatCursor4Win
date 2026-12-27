@@ -1,11 +1,18 @@
 #include <windows.h>
 101 ICON "../../Assets/AppIcon.ico"
+#ifdef CATCURSOR_FULL
+102 RCDATA "../../dist/native-full/frames.bin"
+105 RCDATA "../../dist/native-full/CatCursorUpdate.exe"
+#define CATCURSOR_EDITION 1
+#else
 102 RCDATA "../../dist/native/frames.bin"
 105 RCDATA "../../dist/native/CatCursorUpdate.exe"
+#define CATCURSOR_EDITION 0
+#endif
 1 RT_MANIFEST "../app.manifest"
 1 VERSIONINFO
  FILEVERSION 1,4,0,0
- PRODUCTVERSION 1,4,0,0
+ PRODUCTVERSION 1,4,0,CATCURSOR_EDITION
  FILEOS VOS_NT_WINDOWS32
  FILETYPE VFT_APP
 BEGIN
