@@ -61,6 +61,37 @@ function clip(name,dirs,count,draw) {
     header.push('constexpr Clip '+name+'{'+[table.length,dirs,count].join(',')+'};');
     for(let d=0;d<dirs;d++)for(let f=0;f<count;f++)draw(tau*d/dirs,f,count);
 }
+const ease=t=>t*t*(3-2*t);
+const drawQuestion=(g,model,t)=>{
+    const appear=ease(Math.min(1,Math.max(0,(t-.07)/.13)));
+    const fade=ease(Math.min(1,Math.max(0,(.91-t)/.18)));
+    if(!appear || !fade)return;
+    const left=CatRig.project(model.earL.tip),right=CatRig.project(model.earR.tip);
+    const x=(left.x+right.x)/2+6;
+    const y=Math.min(left.y,right.y)-7-4*appear;
+    const pop=.68+.32*appear+.13*Math.sin(Math.PI*appear);
+    g.save();
+    g.translate(x,y);g.scale(pop,pop);
+    g.globalAlpha*=appear*fade;
+    g.lineCap='round';
+    g.beginPath();g.moveTo(-3.8,-8);
+    g.bezierCurveTo(-3.8,-13,4.8,-13,4.8,-8.5);
+    g.bezierCurveTo(4.8,-5.4,.3,-5.6,.3,-2.9);
+    g.strokeStyle='#f6f3e8';g.lineWidth=4.4;g.stroke();
+    g.strokeStyle='#6e5137';g.lineWidth=2.25;g.stroke();
+    g.beginPath();g.arc(.3,1.4,2.05,0,tau);g.fillStyle='#f6f3e8';g.fill();
+    g.beginPath();g.arc(.3,1.4,1.12,0,tau);g.fillStyle='#6e5137';g.fill();
+    g.restore();
+};
+function sitSway(t) {
+    const blend=ease(Math.min(1,t/.055,(1-t)/.055));
+    return t===1?0:Math.sin(tau*t)*blend;
+}
+function tiltSeatedHead(pose,sway) {
+    pose.head.roll+=.26*sway;
+    pose.head.yaw+=.11*sway;
+    pose.head.pitch-=.04*Math.abs(sway);
+}
 for(const coat of coats) {
     if(coat==='orange')header.push('constexpr int coatOffset = '+table.length+';');
     if(coat!=='orange' && coat!=='black')header.push('constexpr int '+coat+'Offset = '+table.length+';');
@@ -83,7 +114,6 @@ for(const coat of coats) {
     const restYaw = -Math.PI/4;
     const standing = idle.pose(0);
     const seated = sit.pose(0);
-    const ease = t => t*t*(3-2*t);
     const renderPose=(g,pose,proneDetail,adjustTail)=>{
         const frontSeparation=coat==='orange'?.72*proneDetail:0;
         const model=CatRig.draw(g,pose,{coat,adjustTail,frontSeparation});
@@ -167,6 +197,18 @@ for(const coat of coats) {
             if(seconds)header.push('constexpr double '+coat+'_'+name+'Seconds = '+seconds+';');
         };
         const breed=breedRest[coat];
+        const seatedSource=(breed||silverRest).sit;
+        // Keep the first and last frame identical to the existing seated pose.
+        clip(coat+'_sit',1,85,(_,f,n)=>{
+            const t=f/(n-1);
+            const pose=seatedSource.pose(t,restYaw);
+            tiltSeatedHead(pose,sitSway(t));
+            pose.root.yaw+=restYaw;
+            capture(g=>{
+                const model=CatRig.draw(g,pose,{coat,adjustTail:silverRest.restTail});
+                drawQuestion(g,model,t);
+            });
+        });
         const {frontSeconds,slowFrontSeconds,holdSeconds,rearHoldStart}=silverRest.wakeTiming;
         const bakeWake=(suffix,fast,slow)=>{
             bakeRest('wake'+suffix,fast,0,frontSeconds/fast.duration,frontSeconds);
@@ -181,7 +223,7 @@ for(const coat of coats) {
         };
         if(breed){
             const restFirst=table.length;
-            for(const name of ['sitDown','sit','lieDown','prone','lookLeft','lookRight','doze','followFromSit','followFromProne']){
+            for(const name of ['sitDown','lieDown','prone','lookLeft','lookRight','doze','followFromSit','followFromProne']){
                 bakeRest(name,breed[name]);
             }
             if(breed.jumpAfterWake){
@@ -208,7 +250,7 @@ for(const coat of coats) {
             }
             continue;
         }
-        for(const name of ['sitDown','sit','lieDown','prone','lowerChin','chinDown','doze',
+        for(const name of ['sitDown','lieDown','prone','lowerChin','chinDown','doze',
             'sleep','curlUp','curledSleep','rollOnBack','sleepOnBack','rollToProne',
             'followFromSit','followFromProne','followFromChinDown'])bakeRest(name,silverRest[name]);
         header.push('constexpr double silver_slowFrontSeconds = '+slowFrontSeconds+';');
@@ -247,35 +289,11 @@ for(const coat of coats) {
             moveTailPoint(tail[i],tail[i-1],tail[i].y,headings[i-1]+amount*tip);
         }
     };
-    const drawQuestion=(g,model,t)=>{
-        const appear=ease(Math.min(1,Math.max(0,(t-.07)/.13)));
-        const fade=ease(Math.min(1,Math.max(0,(.91-t)/.18)));
-        if(!appear || !fade)return;
-        const left=CatRig.project(model.earL.tip),right=CatRig.project(model.earR.tip);
-        const x=(left.x+right.x)/2+6;
-        const y=Math.min(left.y,right.y)-7-4*appear;
-        const pop=.68+.32*appear+.13*Math.sin(Math.PI*appear);
-        g.save();
-        g.translate(x,y);g.scale(pop,pop);
-        g.globalAlpha*=appear*fade;
-        g.lineCap='round';
-        g.beginPath();g.moveTo(-3.8,-8);
-        g.bezierCurveTo(-3.8,-13,4.8,-13,4.8,-8.5);
-        g.bezierCurveTo(4.8,-5.4,.3,-5.6,.3,-2.9);
-        g.strokeStyle='#f6f3e8';g.lineWidth=4.4;g.stroke();
-        g.strokeStyle='#6e5137';g.lineWidth=2.25;g.stroke();
-        g.beginPath();g.arc(.3,1.4,2.05,0,tau);g.fillStyle='#f6f3e8';g.fill();
-        g.beginPath();g.arc(.3,1.4,1.12,0,tau);g.fillStyle='#6e5137';g.fill();
-        g.restore();
-    };
     clip(coat+'_sit',1,85,(_,f,n)=>{
         const t=f/(n-1);
-        const blend=ease(Math.min(1,t/.055,(1-t)/.055));
-        const sway=(f===n-1?0:Math.sin(tau*t))*blend;
+        const sway=sitSway(t);
         const pose=CatPose.make(seated);
-        pose.head.roll+=.26*sway;
-        pose.head.yaw+=.11*sway;
-        pose.head.pitch-=.04*Math.abs(sway);
+        tiltSeatedHead(pose,sway);
         pose.root.yaw+=restYaw;
         capture(g=>{
             const model=CatRig.draw(g,pose,{coat,adjustTail:tail=>bendTailTip(tail,.66*sway)});

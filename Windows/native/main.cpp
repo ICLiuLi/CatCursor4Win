@@ -303,6 +303,9 @@ struct Pet {
             if(restClip.first==breed.sitDown.first){
                 breedLeadFrom=restProgress;breedLeadTo=1;
                 lead=(1-restProgress)*breed.sitDownSeconds;
+            }else if(restClip.first==breed.sit.first){
+                breedLeadFrom=restProgress;breedLeadTo=std::round(restProgress);
+                lead=.48*std::abs(breedLeadTo-restProgress);
             }else if(restClip.first==breed.lieDown.first){
                 breedLeadFrom=restProgress;
                 fromSit=restProgress<breed.boardApproach;
@@ -623,6 +626,10 @@ struct Pet {
     double lieDownEndTime() const {
         return approachSeconds+sitDownSeconds+sitSeconds+standUpSeconds+circleSeconds+lieDownSeconds;
     }
+    static double seatedSwayProgress(double seatedTime){
+        const double start=seatedTime<secondSitSway?firstSitSway:secondSitSway;
+        return std::clamp((seatedTime-start)/sitSwaySeconds,0.,1.);
+    }
     void restBreed(const BreedRest& breed,double t,double elapsed,Clip& clip,double& progress,int& hz){
         const double seatedAt=approachSeconds+breed.sitDownSeconds;
         const double lieAt=seatedAt+sitSeconds;
@@ -632,7 +639,8 @@ struct Pet {
         if(elapsed<seatedAt){
             clip=breed.sitDown;progress=(elapsed-approachSeconds)/breed.sitDownSeconds;
         }else if(elapsed<lieAt){
-            clip=breed.sit;progress=0;hz=10;
+            clip=breed.sit;progress=seatedSwayProgress(elapsed-seatedAt);
+            if(progress==0 || progress==1)hz=10;
         }else if(elapsed<proneAt){
             clip=breed.lieDown;progress=(elapsed-lieAt)/breed.lieSeconds;
         }else if(elapsed<dozeAt){
@@ -711,9 +719,7 @@ struct Pet {
             clip=black_sitDown;progress=(elapsed-approachSeconds)/sitDownSeconds;
         }else if(elapsed<sitEnd){
             clip=black_sit;
-            const double seatedTime=elapsed-sitDownEnd;
-            const double swayStart=seatedTime<secondSitSway?firstSitSway:secondSitSway;
-            progress=std::clamp((seatedTime-swayStart)/sitSwaySeconds,0.,1.);
+            progress=seatedSwayProgress(elapsed-sitDownEnd);
         }else if(elapsed<standUpEnd){
             clip=black_sitDown;progress=1-(elapsed-sitEnd)/standUpSeconds;
         }else if(elapsed<circleEnd){
