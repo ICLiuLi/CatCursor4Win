@@ -4,6 +4,13 @@
 <p align="center">一只住在 Windows 托盘里、会追鼠标、推毛线球和睡觉的小猫。</p>
 <p align="center"><a href="https://github.com/ICLiuLi/CatCursor4Win/releases/latest">下载 Windows 版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可</a></p>
 
+| Windows x64 下载 | v1.4.0 ZIP 大小 | 包含的猫咪 |
+| --- | ---: | --- |
+| [精简版（普通包）](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | 约 112 MB | 黑猫、橘猫 |
+| [完整版](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64-Full.zip) | 约 372 MB | 黑猫、橘猫，加上银渐层、三花德文、蓝灰英长及各自的专属动作 |
+
+两个版本都支持追鼠标、推毛线球、休息动画、最高 120 FPS、透明度和开机自启动。精简版可在托盘选择「更新为完整包」，保留设置并自动重启。
+
 ## 和小猫互动
 
 **红点中心就是点击位置。** 小猫在旁边追着跑，点击、选字和拖动仍由指针所在的应用处理。
@@ -67,12 +74,7 @@
 
 ## 下载和安装
 
-适用于 Windows 10 2004 或更新版本及 Windows 11（x64）。
-
-| 下载 | 包含的猫咪 |
-| --- | --- |
-| [普通包](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | 黑猫、橘猫 |
-| [完整包](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64-Full.zip) | 黑猫、橘猫、银渐层、三花德文、蓝灰英长 |
+两个包均适用于 Windows 10 2004 或更新版本及 Windows 11（x64）。
 
 1. 从托盘退出旧版，把 ZIP 解压到常用目录，再双击 `CatCursor.exe`。直接在压缩包里双击可能会从临时目录启动，适合试用。解压后运行才能让开机自启动和应用内更新指向常用目录。
 2. 在右下角任务栏找到猫咪图标。如果没看到，可以展开隐藏的托盘图标。
