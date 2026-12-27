@@ -20,7 +20,15 @@ constexpr double sitDownSeconds=.45, sitSeconds=15, standUpSeconds=.4;
 constexpr double firstSitSway=2.5, secondSitSway=9.1, sitSwaySeconds=3.4;
 constexpr double earReactionSeconds=.6;
 constexpr double circleSeconds=2.1, lieDownSeconds=1.45;
-constexpr double wakeSeconds=1.5, slowWakeSeconds=3.4, rearStretchSeconds=2.7;
+constexpr double wakeSeconds=1.5, slowWakeSeconds=3.4;
+constexpr double stretchHoldSeconds=.6;
+// The baked clips contain a plateau at full extension. Time it in seconds.
+constexpr double frontStretchPeak=.64, frontStretchRelease=.80;
+constexpr double rearStretchPeak=.42, rearStretchRelease=.62, rearStretchClipSeconds=2.7;
+constexpr double rearStretchReachScale=1.5, rearStretchRecoveryScale=1.5;
+constexpr double rearStretchHoldAt=rearStretchPeak*rearStretchClipSeconds*rearStretchReachScale;
+constexpr double rearStretchRecoveryClipSeconds=rearStretchClipSeconds*rearStretchRecoveryScale;
+constexpr double rearStretchSeconds=rearStretchHoldAt+stretchHoldSeconds+(1-rearStretchRelease)*rearStretchRecoveryClipSeconds;
 constexpr double fastWakeLaunchSeconds=.24;
 constexpr double lyingSeconds=20, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
@@ -28,6 +36,67 @@ constexpr double fastWakeCursorDistance=360; // DPI-normalized pixels.
 constexpr double slowWakeSpeed=150; // DPI-normalized pixels per second.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
 constexpr std::array<int,4> opacityOptions{100,75,50,25};
+
+enum class Coat { Black, Orange, Silver, Devon, Longhair };
+struct CoatOption {Coat coat;const char* key;const wchar_t* label;UINT menu;};
+constexpr CoatOption coatOptions[]={
+    {Coat::Black,"black",L"黑猫",1},
+    {Coat::Orange,"orange",L"橘猫",2},
+    {Coat::Silver,"silver",L"银渐层",8},
+    {Coat::Devon,"devon",L"三花德文",9},
+    {Coat::Longhair,"longhair",L"蓝灰英长",10},
+};
+
+struct BreedSleepPose {
+    Clip sleep, turn, wake, recover, rear, rearRecover;
+    double turnSeconds, recoverSeconds, rearSeconds, rearRecoverSeconds;
+};
+constexpr BreedSleepPose devonSleepPoses[]={
+    {devon_sleep0,devon_turn0,devon_wake0,devon_recover0,devon_stretchRear0,devon_rearRecover0,
+        devon_turn0Seconds,devon_recover0Seconds,devon_stretchRear0Seconds,devon_rearRecover0Seconds},
+    {devon_sleep1,devon_turn1,devon_wake1,devon_recover1,devon_stretchRear1,devon_rearRecover1,
+        devon_turn1Seconds,devon_recover1Seconds,devon_stretchRear1Seconds,devon_rearRecover1Seconds},
+};
+constexpr BreedSleepPose longhairSleepPoses[]={
+    {longhair_sleep0,longhair_turn0,longhair_wake0,longhair_recover0,longhair_stretchRear0,longhair_rearRecover0,
+        longhair_turn0Seconds,longhair_recover0Seconds,longhair_stretchRear0Seconds,longhair_rearRecover0Seconds},
+    {longhair_sleep1,longhair_turn1,longhair_wake1,longhair_recover1,longhair_stretchRear1,longhair_rearRecover1,
+        longhair_turn1Seconds,longhair_recover1Seconds,longhair_stretchRear1Seconds,longhair_rearRecover1Seconds},
+    {longhair_sleep2,longhair_turn2,longhair_wake2,longhair_recover2,longhair_stretchRear2,longhair_rearRecover2,
+        longhair_turn2Seconds,longhair_recover2Seconds,longhair_stretchRear2Seconds,longhair_rearRecover2Seconds},
+};
+struct BreedRest {
+    Clip sitDown,sit,lieDown,prone,chinLower,chinDown,doze,lookLeft,lookRight,followSit,followProne,followChin,jump;
+    double sitDownSeconds,lieSeconds,dozeSeconds,lookSeconds,followSitSeconds,followProneSeconds,followChinSeconds,jumpSeconds;
+    const BreedSleepPose* sleep;
+    int sleepCount;
+};
+constexpr BreedSleepPose silverSleepPoses[]={
+    {silver_sleep,silver_curlUp,silver_wakeProne,silver_recoverProne,silver_stretchRearProne,silver_rearRecoverProne,
+        silver_curlUpSeconds,silver_recoverProneSeconds,silver_stretchRearProneSeconds,silver_rearRecoverProneSeconds},
+    {silver_curledSleep,silver_rollOnBack,silver_wakeCurl,silver_recoverCurl,silver_stretchRearCurl,silver_rearRecoverCurl,
+        silver_rollOnBackSeconds,silver_recoverCurlSeconds,silver_stretchRearCurlSeconds,silver_rearRecoverCurlSeconds},
+    {silver_sleepOnBack,silver_rollToProne,silver_wakeBack,silver_recoverBack,silver_stretchRearBack,silver_rearRecoverBack,
+        silver_rollToProneSeconds,silver_recoverBackSeconds,silver_stretchRearBackSeconds,silver_rearRecoverBackSeconds},
+};
+constexpr BreedRest silverRest{
+    silver_sitDown,silver_sit,silver_lieDown,silver_prone,silver_lowerChin,silver_chinDown,silver_doze,
+    {},{},silver_followFromSit,silver_followFromProne,silver_followFromChinDown,{},
+    silver_sitDownSeconds,silver_lieDownSeconds,silver_dozeSeconds,0,
+    silver_followFromSitSeconds,silver_followFromProneSeconds,silver_followFromChinDownSeconds,0,silverSleepPoses,3,
+};
+constexpr BreedRest devonRest{
+    devon_sitDown,devon_sit,devon_lieDown,devon_prone,{},{},devon_doze,
+    devon_lookLeft,devon_lookRight,devon_followFromSit,devon_followFromProne,{},devon_jumpAfterWake,
+    devon_sitDownSeconds,devon_lieDownSeconds,devon_dozeSeconds,devon_lookLeftSeconds,
+    devon_followFromSitSeconds,devon_followFromProneSeconds,0,devon_jumpAfterWakeSeconds,devonSleepPoses,2,
+};
+constexpr BreedRest longhairRest{
+    longhair_sitDown,longhair_sit,longhair_lieDown,longhair_prone,{},{},longhair_doze,
+    longhair_lookLeft,longhair_lookRight,longhair_followFromSit,longhair_followFromProne,{},{},
+    longhair_sitDownSeconds,longhair_lieDownSeconds,longhair_dozeSeconds,longhair_lookLeftSeconds,
+    longhair_followFromSitSeconds,longhair_followFromProneSeconds,0,0,longhairSleepPoses,3,
+};
 
 std::wstring startupShortcut(){
     PWSTR folder=nullptr;
@@ -37,23 +106,82 @@ std::wstring startupShortcut(){
     return std::wstring(path.get())+L"\\CatCursor.lnk";
 }
 
-bool setStartupShortcut(const std::wstring& shortcut,bool enabled){
-    if(shortcut.empty())return false;
-    if(!enabled){
-        if(DeleteFileW(shortcut.c_str()))return true;
-        return GetLastError()==ERROR_FILE_NOT_FOUND;
+std::wstring resolvedPath(const std::wstring& path){
+    update::Handle file(CreateFileW(path.c_str(),0,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
+        nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr));
+    if(!file)return path;
+    const DWORD length=GetFinalPathNameByHandleW(file.get(),nullptr,0,FILE_NAME_NORMALIZED);
+    if(!length)return path;
+    std::wstring result(length,L'\0');
+    const DWORD copied=GetFinalPathNameByHandleW(file.get(),result.data(),length,FILE_NAME_NORMALIZED);
+    if(!copied || copied>=length)return path;
+    result.resize(copied);
+    return result;
+}
+
+bool isTemporaryExecutable(const std::wstring& exe){
+    const auto actual=resolvedPath(exe);
+    auto inFolder=[&](std::wstring folder){
+        if(folder.empty())return false;
+        while(folder.size()>3 && (folder.back()==L'\\' || folder.back()==L'/'))folder.pop_back();
+        folder=resolvedPath(folder);
+        if(folder.back()!=L'\\')folder+=L'\\';
+        return actual.size()>folder.size() &&
+            CompareStringOrdinal(actual.c_str(),int(folder.size()),folder.c_str(),int(folder.size()),TRUE)==CSTR_EQUAL;
+    };
+    std::wstring temp(32768,L'\0');
+    const DWORD size=GetTempPathW(DWORD(temp.size()),temp.data());
+    if(size && size<temp.size()){
+        temp.resize(size);
+        if(inFolder(temp))return true;
     }
-    std::wstring exe(32768,L'\0');
-    const DWORD length=GetModuleFileNameW(nullptr,exe.data(),DWORD(exe.size()));
-    if(!length || length>=exe.size())return false;
-    exe.resize(length);
+    PWSTR folder=nullptr;
+    const HRESULT result=SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder);
+    const std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> local(folder,CoTaskMemFree);
+    return SUCCEEDED(result) && folder && inFolder(std::wstring(folder)+L"\\Temp");
+}
+
+bool writeStartupShortcut(const std::wstring& shortcut,const std::wstring& exe,bool existingOnly){
+    if(shortcut.empty() || exe.empty())return false;
     const auto workingDirectory=exe.substr(0,exe.find_last_of(L'\\'));
     ComPtr<IShellLinkW> link;
     ComPtr<IPersistFile> file;
-    return SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))) &&
+    if(!(SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link))) &&
         SUCCEEDED(link->SetPath(exe.c_str())) &&
         SUCCEEDED(link->SetWorkingDirectory(workingDirectory.c_str())) &&
-        SUCCEEDED(link.As(&file)) && SUCCEEDED(file->Save(shortcut.c_str(),TRUE));
+        SUCCEEDED(link.As(&file))))return false;
+
+    const auto pending=shortcut+L"."+std::to_wstring(GetCurrentProcessId())+L"-"+
+        std::to_wstring(GetTickCount64())+L".tmp";
+    if(FAILED(file->Save(pending.c_str(),FALSE))){
+        DeleteFileW(pending.c_str());
+        return false;
+    }
+    file.Reset();
+    link.Reset();
+    const bool saved=existingOnly?ReplaceFileW(shortcut.c_str(),pending.c_str(),nullptr,0,nullptr,nullptr)!=FALSE:
+        MoveFileExW(pending.c_str(),shortcut.c_str(),MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH)!=FALSE;
+    if(saved)return true;
+    const DWORD error=GetLastError();
+    DeleteFileW(pending.c_str());
+    return existingOnly && error==ERROR_FILE_NOT_FOUND &&
+        GetFileAttributesW(shortcut.c_str())==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND;
+}
+
+bool setStartupShortcut(const std::wstring& shortcut,bool enabled){
+    if(enabled)return writeStartupShortcut(shortcut,update::executablePath(),false);
+    if(shortcut.empty())return false;
+    if(DeleteFileW(shortcut.c_str()))return true;
+    return GetLastError()==ERROR_FILE_NOT_FOUND;
+}
+
+bool refreshStartupShortcut(const std::wstring& shortcut,const std::wstring& exe){
+    if(shortcut.empty())return false;
+    const DWORD attributes=GetFileAttributesW(shortcut.c_str());
+    if(attributes==INVALID_FILE_ATTRIBUTES)return GetLastError()==ERROR_FILE_NOT_FOUND;
+    if(attributes&FILE_ATTRIBUTE_DIRECTORY)return false;
+    if(isTemporaryExecutable(exe))return true;
+    return writeStartupShortcut(shortcut,exe,true);
 }
 
 double ease(double t){
@@ -81,6 +209,7 @@ struct Pet {
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
     double stoppedAt=-1;
     double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1,wakeProgress=0,wakeFrameTime=0;
+    double wakeHoldUntil=0;
     bool rejoining=false,slowWakeFollow=false,fastWakeLaunch=false;
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
     bool walkHome=false,sleeping=false;
@@ -97,7 +226,15 @@ struct Pet {
     int direction=0,turns=0;
     int size=78;
     int opacityPercent=100;
-    bool orange=false,drag=false;
+    Coat coat=Coat::Black;
+    bool drag=false;
+    enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
+    BreedAction breedAction=BreedAction::None;
+    int breedSleepIndex=0;
+    double breedLeadFrom=0,breedLeadTo=0;
+    Clip breedFollowClip{};
+    double breedFollowSeconds=0;
+    bool jumpToSlow=false,stepIntoFollow=false;
     POINT last{},wakeCursor{};
     Clip action{};
     double duration=0;
@@ -109,8 +246,169 @@ struct Pet {
         sleepPoseStart=t;
         sleepLoopsBeforeTurn=std::uniform_int_distribution<int>(30,54)(random);
     }
+    const BreedRest* breedRest() const {
+        switch(coat){
+        case Coat::Silver:return &silverRest;
+        case Coat::Devon:return &devonRest;
+        case Coat::Longhair:return &longhairRest;
+        default:return nullptr;
+        }
+    }
+    bool breedTurning(Clip clip) const {
+        return clip.first==breedRest()->sleep[breedSleepIndex].turn.first;
+    }
+    void startBreedAction(BreedAction kind,Clip clip,double t,double seconds){
+        breedAction=kind;action=clip;actionTime=t;duration=seconds;
+        followAfter=t+seconds;
+    }
+    void startBreedWake(double t){
+        wakeProgress=0;wakeFrameTime=t;wakeHoldUntil=0;
+        startBreedAction(BreedAction::FrontStretch,breedRest()->sleep[breedSleepIndex].wake,t,silver_slowFrontSeconds);
+    }
+    void interruptBreedRest(double t){
+        const auto& breed=*breedRest();
+        rejoining=true;slowWakeFollow=fastWakeLaunch=false;
+        lastMove=t;restStart=-1;stoppedAt=-1;travelSpeed=0;
+        wakeCursorSpeed=0;wakeSampleTime=-1;
+        if(sleeping){
+            if(breedTurning(restClip)){
+                breedLeadFrom=restProgress;
+                startBreedAction(BreedAction::SleepTurn,restClip,t,
+                    (1-restProgress)*breed.sleep[breedSleepIndex].turnSeconds);
+            }else startBreedWake(t);
+        }else{
+            bool fromSit=seated, fromChin=breed.chinDown.count && restClip.first==breed.chinDown.first;
+            double lead=0;
+            if(restClip.first==breed.sitDown.first){
+                breedLeadFrom=restProgress;breedLeadTo=1;
+                lead=(1-restProgress)*breed.sitDownSeconds;
+            }else if(restClip.first==breed.lieDown.first){
+                breedLeadFrom=restProgress;
+                fromSit=restProgress<(breed.jump.count?devon_boardApproach:.25);
+                breedLeadTo=fromSit?0:1;
+                lead=std::abs(breedLeadTo-restProgress)*(breed.jump.count?breed.lieSeconds:.65);
+            }else if(breed.chinLower.count && restClip.first==breed.chinLower.first){
+                breedLeadFrom=restProgress;
+                fromChin=restProgress>=.5;
+                breedLeadTo=fromChin?1:0;
+                lead=std::abs(breedLeadTo-restProgress)*.55;
+            }else if(restClip.first==breed.doze.first){
+                fromChin=breed.chinDown.count!=0;
+                breedLeadFrom=restProgress;breedLeadTo=0;
+                lead=restProgress*.3;
+            }else if(breed.lookLeft.count &&
+                (restClip.first==breed.lookLeft.first||restClip.first==breed.lookRight.first)){
+                breedLeadFrom=restProgress;breedLeadTo=std::round(restProgress);
+                lead=std::abs(breedLeadTo-restProgress)*.52;
+            }
+            breedFollowClip=fromSit?breed.followSit:fromChin?breed.followChin:breed.followProne;
+            breedFollowSeconds=fromSit?breed.followSitSeconds:fromChin?breed.followChinSeconds:breed.followProneSeconds;
+            if(lead>0)startBreedAction(BreedAction::RestLeadIn,restClip,t,lead);
+            else startBreedAction(BreedAction::Follow,breedFollowClip,t,breedFollowSeconds);
+        }
+        sleeping=seated=lyingDown=false;
+    }
+    void measureWakeCursor(POINT p,double t){
+        if(wakeSampleTime>=0 && t>wakeSampleTime){
+            const double dt=t-wakeSampleTime;
+            const double speed=std::hypot(double(p.x)-wakeCursor.x,double(p.y)-wakeCursor.y)/(dpi*dt);
+            wakeCursorSpeed+=(speed-wakeCursorSpeed)*(1-std::exp(-dt/.12));
+        }
+        wakeSampleTime=t;wakeCursor=p;
+    }
+    void sampleBreedWake(POINT p,double t){
+        if(!rejoining)return;
+        measureWakeCursor(p,t);
+        const bool fast=std::hypot(double(p.x)-x,double(p.y)-y)>=fastWakeCursorDistance*dpi ||
+            wakeCursorSpeed>1.25*slowWakeSpeed;
+        const auto& breed=*breedRest();
+        const auto& pose=breed.sleep[breedSleepIndex];
+        switch(breedAction){
+        case BreedAction::RestLeadIn:
+            if(t>=followAfter)startBreedAction(BreedAction::Follow,breedFollowClip,t,breedFollowSeconds);
+            break;
+        case BreedAction::SleepTurn:
+            if(t>=followAfter){
+                breedSleepIndex=(breedSleepIndex+1)%breed.sleepCount;
+                startBreedWake(t);
+            }
+            break;
+        case BreedAction::FrontStretch: {
+            const double seconds=fast?silver_wakeProneSeconds:silver_slowFrontSeconds;
+            if(wakeProgress<1){
+                const double reachedAt=wakeFrameTime+(1-wakeProgress)*seconds;
+                if(t<reachedAt){
+                    wakeProgress+=(t-wakeFrameTime)/seconds;
+                    followAfter=reachedAt+silver_frontHoldSeconds;
+                }else{
+                    wakeProgress=1;
+                    wakeHoldUntil=reachedAt+silver_frontHoldSeconds;
+                    followAfter=wakeHoldUntil;
+                }
+                wakeFrameTime=t;
+            }
+            if(wakeProgress>=1 && t>=wakeHoldUntil){
+                if(fast)startBreedAction(BreedAction::Recover,pose.recover,t,pose.recoverSeconds);
+                else startBreedAction(BreedAction::RearStretch,pose.rear,t,pose.rearSeconds);
+            }
+            break;
+        }
+        case BreedAction::Follow:
+        case BreedAction::Recover:
+        case BreedAction::RearRecover:
+            if(t>=followAfter){
+                const bool fromFollow=breedAction==BreedAction::Follow;
+                slowWakeFollow=!fromFollow && breedAction==BreedAction::RearRecover && !fast;
+                fastWakeLaunch=!fromFollow && !slowWakeFollow;
+                if(!fromFollow && breed.jump.count){
+                    jumpToSlow=slowWakeFollow;
+                    slowWakeFollow=fastWakeLaunch=false;
+                    startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds);
+                    break;
+                }
+                if(fromFollow){
+                    if(breed.jump.count && action.first==breed.followProne.first)landOffBoard();
+                    phase=.25;stepIntoFollow=true;
+                }
+                breedAction=BreedAction::None;
+                action={};duration=0;followAfter=t;
+            }
+            break;
+        case BreedAction::RearStretch:
+            if(t>=followAfter)startBreedAction(BreedAction::RearHold,pose.rear,t,silver_frontHoldSeconds);
+            break;
+        case BreedAction::RearHold:
+            if(t>=followAfter)startBreedAction(BreedAction::RearRecover,pose.rearRecover,t,pose.rearRecoverSeconds);
+            break;
+        case BreedAction::Jump:
+            if(t>=followAfter){
+                landOffBoard();
+                slowWakeFollow=jumpToSlow && !fast;
+                fastWakeLaunch=!slowWakeFollow;
+                phase=.25;stepIntoFollow=true;breedAction=BreedAction::None;
+                action={};duration=0;followAfter=t;
+            }
+            break;
+        case BreedAction::None:
+            if(slowWakeFollow && fast){
+                slowWakeFollow=false;fastWakeLaunch=true;
+                followAfter=t-fastWakeLaunchSeconds;
+            }
+            break;
+        }
+    }
+    void landOffBoard(){
+        // Match the endpoint of the baked jump before the tracking controller takes over.
+        const double scale=dpi*size/100.;
+        x+=devon_boardExitX*scale;
+        y+=devon_boardExitY*scale;
+    }
     void play(Clip clip,double seconds,double t){
         if(holdsPosition(t))return;
+        if(breedRest() && restClip.count && (seated || lyingDown || sleeping)){
+            interruptBreedRest(t);
+            return;
+        }
         if(sleeping){
             if(sleepRoll>0 && sleepRoll<1){
                 clip=black_sleepTurn;
@@ -121,7 +419,7 @@ struct Pet {
             }
             sleeping=false;
             wakeCursorSpeed=0;wakeSampleTime=-1;
-            wakeProgress=0;wakeFrameTime=t;
+            wakeProgress=0;wakeFrameTime=t;wakeHoldUntil=0;
         }else if(seated || lyingDown){
             riseLeadIn=restClip;
             riseLeadInFrom=restProgress;
@@ -149,6 +447,7 @@ struct Pet {
             seated=lyingDown=false;
         }
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
+        breedAction=BreedAction::None;
         stoppedAt=-1;
         if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first ||
            clip.first==black_wakeFromBack.first || clip.first==black_sleepTurn.first ||
@@ -172,23 +471,47 @@ struct Pet {
             progress=riseProgress*(1-(elapsed-riseLeadInSeconds)/(duration-riseLeadInSeconds));
         }
     }
+    void advanceFrontStretch(double t,double clipSeconds){
+        if(wakeProgress<frontStretchPeak){
+            const double reachAt=wakeFrameTime+(frontStretchPeak-wakeProgress)*clipSeconds;
+            if(t<reachAt){
+                wakeProgress+=std::max(0.,t-wakeFrameTime)/clipSeconds;
+                followAfter=reachAt+stretchHoldSeconds+(1-frontStretchRelease)*clipSeconds;
+                wakeFrameTime=t;
+                return;
+            }
+            wakeProgress=frontStretchPeak;
+            wakeHoldUntil=reachAt+stretchHoldSeconds;
+        }
+        if(t>=wakeHoldUntil){
+            const double resumeAt=std::max(wakeFrameTime,wakeHoldUntil);
+            wakeProgress=std::min(1.,std::max(wakeProgress,frontStretchRelease)+(t-resumeAt)/clipSeconds);
+        }
+        followAfter=std::max(t,wakeHoldUntil)+(1-std::max(wakeProgress,frontStretchRelease))*clipSeconds;
+        wakeFrameTime=t;
+    }
+    static double rearStretchProgress(double elapsed){
+        if(elapsed<rearStretchHoldAt)return rearStretchPeak*elapsed/rearStretchHoldAt;
+        const double afterHold=elapsed-rearStretchHoldAt-stretchHoldSeconds;
+        if(afterHold<0)return rearStretchPeak;
+        return std::min(1.,rearStretchRelease+afterHold/rearStretchRecoveryClipSeconds);
+    }
     void sampleWakeCursor(POINT p,double t){
+        if(breedRest() && (breedAction!=BreedAction::None || slowWakeFollow)){
+            sampleBreedWake(p,t);
+            return;
+        }
         const bool stretchingFront=action.first==black_wake.first || action.first==black_wakeFromBack.first;
         const bool finishingRoll=action.first==black_sleepTurn.first;
         if(!rejoining || (!stretchingFront && !finishingRoll && !slowWakeFollow))return;
-        if(wakeSampleTime>=0 && t>wakeSampleTime){
-            double dt=t-wakeSampleTime;
-            double speed=std::hypot(double(p.x)-wakeCursor.x,double(p.y)-wakeCursor.y)/(dpi*dt);
-            wakeCursorSpeed+=(speed-wakeCursorSpeed)*(1-std::exp(-dt/.12));
-        }
-        wakeSampleTime=t;wakeCursor=p;
+        measureWakeCursor(p,t);
         const bool tooFar=std::hypot(double(p.x)-x,double(p.y)-y)>=fastWakeCursorDistance*dpi;
         if(finishingRoll){
             if(t>=followAfter){
                 action=sleepRoll>.5?black_wakeFromBack:black_wake;
                 actionTime=wakeFrameTime=t;
                 duration=tooFar || wakeCursorSpeed>=fastWakeCursorSpeed?wakeSeconds:slowWakeSeconds;
-                followAfter=t+duration;
+                advanceFrontStretch(t,duration);
             }
             return;
         }
@@ -196,9 +519,7 @@ struct Pet {
                                       wakeCursorSpeed>1.25*slowWakeSpeed);
         if(stretchingFront){
             duration=fastChase?wakeSeconds:slowWakeSeconds;
-            wakeProgress=std::min(1.,wakeProgress+std::max(0.,t-wakeFrameTime)/duration);
-            wakeFrameTime=t;
-            followAfter=t+(1-wakeProgress)*duration;
+            advanceFrontStretch(t,duration);
             if(wakeProgress<1)return;
             if(!fastChase){
                 action=black_wakeRearStretch;actionTime=t;duration=rearStretchSeconds;
@@ -229,6 +550,13 @@ struct Pet {
         if(speed>stopSpeed)return pushing?black_pushLastStep:black_lastStep;
         return pushing?black_stretch:black_idle;
     }
+    void selectCoat(Coat selected,double t){
+        if(coat==selected)return;
+        coat=selected;
+        action=restClip={};duration=0;restStart=-1;lastMove=t;stoppedAt=-1;
+        sleeping=seated=lyingDown=rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;
+        breedAction=BreedAction::None;
+    }
     void bound(double& px,double& py,double s) const {
         px=std::clamp(px,area.left+std::min(32*s,(area.right-area.left)/2.),
                          area.right-std::min(32*s,(area.right-area.left)/2.));
@@ -258,18 +586,66 @@ struct Pet {
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
             bound(x,y,s);
             sleeping=seated=lyingDown=false;released=-10;stoppedAt=-1;vx=vy=travelSpeed=pushSpeed=0;
-            if(rejoining){rejoining=slowWakeFollow=fastWakeLaunch=false;duration=0;}
+            if(rejoining){rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;duration=0;}
+            breedAction=BreedAction::None;action=restClip={};duration=0;
         }
         if(moved)restStart=-1;
     }
     double lieDownEndTime() const {
         return approachSeconds+sitDownSeconds+sitSeconds+standUpSeconds+circleSeconds+lieDownSeconds;
     }
+    void restBreed(const BreedRest& breed,double t,double elapsed,Clip& clip,double& progress,int& hz){
+        const double seatedAt=approachSeconds+breed.sitDownSeconds;
+        const double lieAt=seatedAt+sitSeconds;
+        const double proneAt=lieAt+breed.lieSeconds;
+        const double chinAt=proneAt+lyingSeconds/2;
+        const double dozeAt=proneAt+lyingSeconds;
+        if(elapsed<seatedAt){
+            clip=breed.sitDown;progress=(elapsed-approachSeconds)/breed.sitDownSeconds;
+        }else if(elapsed<lieAt){
+            clip=breed.sit;progress=0;hz=10;
+        }else if(elapsed<proneAt){
+            clip=breed.lieDown;progress=(elapsed-lieAt)/breed.lieSeconds;
+        }else if(elapsed<dozeAt){
+            clip=breed.prone;progress=0;hz=10;
+            if(breed.chinLower.count && elapsed>=chinAt){
+                if(elapsed<chinAt+silver_lowerChinSeconds){
+                    clip=breed.chinLower;progress=(elapsed-chinAt)/silver_lowerChinSeconds;hz=30;
+                }else clip=breed.chinDown;
+            }else if(breed.lookLeft.count && elapsed>=proneAt+firstEarFlick){
+                const double period=breed.lookSeconds+earReactionPause;
+                const double sinceFirst=elapsed-proneAt-firstEarFlick;
+                const int index=int(sinceFirst/period);
+                const double local=sinceFirst-index*period;
+                if(local<breed.lookSeconds && elapsed-local+breed.lookSeconds<=dozeAt){
+                    clip=(firstEarLeft==(index%2==0))?breed.lookLeft:breed.lookRight;
+                    progress=local/breed.lookSeconds;hz=30;
+                }
+            }
+        }else if(elapsed<dozeAt+breed.dozeSeconds){
+            clip=breed.doze;progress=(elapsed-dozeAt)/breed.dozeSeconds;
+        }else{
+            if(sleepPoseStart<0)startSleepPose(t);
+            double poseTime=t-sleepPoseStart;
+            const double changeTime=sleepLoopsBeforeTurn*sleepLoopSeconds;
+            if(poseTime>=changeTime+breed.sleep[breedSleepIndex].turnSeconds){
+                breedSleepIndex=(breedSleepIndex+1)%breed.sleepCount;
+                startSleepPose(t);poseTime=0;
+            }
+            const auto& pose=breed.sleep[breedSleepIndex];
+            if(poseTime>=changeTime){
+                clip=pose.turn;progress=(poseTime-changeTime)/pose.turnSeconds;
+            }else{
+                clip=pose.sleep;progress=std::fmod(poseTime/sleepLoopSeconds,1.);hz=10;
+            }
+            sleeping=true;
+        }
+    }
     void rest(double t,double s,double homeX,double homeY,Clip& clip,double& progress,int& hz){
         hz=30;
         if(restStart<0){
             restStart=t;restX=x;restY=y;restAngle=angle;
-            sleepPoseStart=-1;sleepRoll=0;sleepingOnBack=false;
+            sleepPoseStart=-1;sleepRoll=0;sleepingOnBack=false;breedSleepIndex=0;
             firstEarFlick=std::uniform_real_distribution<double>(2.5,3.5)(random);
             earReactionPause=std::uniform_real_distribution<double>(2.6,3.3)(random);
             firstEarLeft=std::bernoulli_distribution(.5)(random);
@@ -293,6 +669,10 @@ struct Pet {
             return;
         }
         x=homeX;y=homeY;angle=restYaw;
+        if(const auto* breed=breedRest()){
+            restBreed(*breed,t,elapsed,clip,progress,hz);
+            return;
+        }
         double sitDownEnd=approachSeconds+sitDownSeconds;
         double sitEnd=sitDownEnd+sitSeconds;
         double standUpEnd=sitEnd+standUpSeconds;
@@ -374,10 +754,17 @@ struct Pet {
         Clip clip=black_idle;
         double progress=.5;
         int hz=maxRefreshHz;
+        const auto* breed=breedRest();
+        if(breed)sleeping=false;
         if(holdsPosition(t)){
             clip=action;progress=(t-actionTime)/duration;
+            if(breedAction==BreedAction::FrontStretch)progress=wakeProgress;
+            if(breedAction==BreedAction::RearHold)progress=1;
+            if(breedAction==BreedAction::RestLeadIn)progress=breedLeadFrom+(breedLeadTo-breedLeadFrom)*progress;
+            if(breedAction==BreedAction::SleepTurn)progress=breedLeadFrom+(1-breedLeadFrom)*progress;
             if(clip.first==black_sitDown.first)riseFrame(t,clip,progress);
             if(clip.first==black_wake.first || clip.first==black_wakeFromBack.first)progress=wakeProgress;
+            if(clip.first==black_wakeRearStretch.first)progress=rearStretchProgress(t-actionTime);
             if(clip.first==black_sleepTurn.first){
                 progress=sleepRoll+((sleepRoll>.5?1.:0.)-sleepRoll)*progress;
                 hz=24;
@@ -386,11 +773,16 @@ struct Pet {
                  (restStart>=0 || travelSpeed<stopSpeed)){
             double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
             bound(homeX,homeY,s);
+            if(coat==Coat::Devon){
+                homeX=std::min(homeX,area.right-std::min(devon_boardRight*s,(area.right-area.left)/2.));
+                homeY=std::max(homeY,area.top+std::min(devon_boardTop*s,(area.bottom-area.top)/2.));
+            }
             rest(t,s,homeX,homeY,clip,progress,hz);
         }else{
             restStart=-1;
             double ax=p.x-x,ay=p.y-y;
-            if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s){
+            if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s &&
+               (!stepIntoFollow || t-followAfter>=1./60)){
                 double yaw=std::atan2(ax,ay/.55);
                 angle+=std::clamp(std::remainder(yaw-angle,tau),-14*dt,14*dt);
                 angle=std::remainder(angle,tau);
@@ -426,9 +818,12 @@ struct Pet {
                     pushPhase=std::fmod(pushPhase+dt*std::clamp(pushSpeed/95,.6,2.27),1.);
                     progress=pushPhase;
                 }
-            }else if(t-actionTime<duration){
+            }else if(duration>0 && t-actionTime<duration){
                 clip=action;progress=(t-actionTime)/duration;
                 if(clip.first==black_lieDown.first)riseFrame(t,clip,progress);
+            }else if(stepIntoFollow && t-followAfter<.16){
+                clip=black_slowWalk;
+                progress=phase=std::fmod(.25+(t-followAfter),1.);
             }else if(travelSpeed>stopSpeed){
                 double gaitSpeed=slowWakeFollow?std::min(travelSpeed,walkSpeed):travelSpeed;
                 clip=gait(gaitSpeed,false);
@@ -444,13 +839,28 @@ struct Pet {
                 hz=30;
             }
         }
+        if(stepIntoFollow && t-followAfter>=.16)stepIntoFollow=false;
         if(clip.first!=black_idle.first || dx || dy)stoppedAt=-1;
-        sleeping=!rejoining && (clip.first==black_sleep.first || clip.first==black_sleepOnBack.first || clip.first==black_sleepTurn.first);
-        seated=restStart>=0 && (clip.first==black_sit.first || clip.first==black_sitDown.first);
-        lyingDown=restStart>=0 && (clip.first==black_lieDown.first || clip.first==black_doze.first ||
-                                 clip.first==black_earFlickLeft.first || clip.first==black_earFlickRight.first);
-        if(seated || lyingDown){restClip=clip;restProgress=progress;}
-        int id=frame(clip,angle,progress)+(orange?coatOffset:0);
+        if(breed){
+            seated=restStart>=0 && (clip.first==breed->sit.first || clip.first==breed->sitDown.first);
+            lyingDown=restStart>=0 && (clip.first==breed->lieDown.first || clip.first==breed->prone.first ||
+                clip.first==breed->doze.first || (breed->chinLower.count &&
+                (clip.first==breed->chinLower.first || clip.first==breed->chinDown.first)) ||
+                (breed->lookLeft.count && (clip.first==breed->lookLeft.first || clip.first==breed->lookRight.first)));
+        }else{
+            sleeping=!rejoining && (clip.first==black_sleep.first || clip.first==black_sleepOnBack.first || clip.first==black_sleepTurn.first);
+            seated=restStart>=0 && (clip.first==black_sit.first || clip.first==black_sitDown.first);
+            lyingDown=restStart>=0 && (clip.first==black_lieDown.first || clip.first==black_doze.first ||
+                                     clip.first==black_earFlickLeft.first || clip.first==black_earFlickRight.first);
+        }
+        if(seated || lyingDown || sleeping){restClip=clip;restProgress=progress;}
+        int id=frame(clip,angle,progress);
+        if(id<coatOffset){
+            if(coat==Coat::Orange)id+=coatOffset;
+            if(coat==Coat::Silver)id+=silverOffset;
+            if(coat==Coat::Devon)id+=devonOffset;
+            if(coat==Coat::Longhair)id+=longhairOffset;
+        }
         cat.show(atlas,id,s/2,x,y,(255*opacityPercent+50)/100);
         if(drag || t-released<.9){
             if(drag){
@@ -497,14 +907,15 @@ struct App {
     void settings(bool save){
         if(save){
             std::ofstream file(prefs.c_str());
-            file<<(pet.orange?"orange":"black")<<"\n"<<pet.size<<"\n"
+            file<<coatOptions[static_cast<int>(pet.coat)].key<<"\n"<<pet.size<<"\n"
                 <<"highPerformance "<<highPerformance<<"\n"
                 <<"opacity "<<pet.opacityPercent<<"\n";
         }else{
             std::ifstream file(prefs.c_str());
             std::string coat;int s;
             if(file>>coat>>s){
-                pet.orange=coat=="orange";
+                pet.coat=Coat::Black;
+                for(const auto& option:coatOptions)if(coat==option.key)pet.coat=option.coat;
                 if(s==55||s==78||s==116)pet.size=s;
                 std::string setting;
                 int value=0;
@@ -534,7 +945,7 @@ struct App {
         auto add=[&](UINT id,const wchar_t* name,bool on=false){
             AppendMenu(m,MF_STRING|(on?MF_CHECKED:0),id,name);
         };
-        add(1,L"黑猫",!pet.orange);add(2,L"橘猫",pet.orange);
+        for(const auto& option:coatOptions)add(option.menu,option.label,pet.coat==option.coat);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
@@ -563,14 +974,22 @@ struct App {
         DestroyMenu(m);PostMessage(control,WM_NULL,0,0);
         if(id==3)pause();
         if(id==4)quit=true;
-        if(id==1||id==2)pet.orange=id==2;
+        for(const auto& option:coatOptions)if(id==option.menu)pet.selectCoat(option.coat,now());
         if(id==55||id==78||id==116)pet.size=id;
         if(id==highPerformanceItem)setHighPerformance(!highPerformance);
         if(id>=opacityItem && id<opacityItem+opacityOptions.size())pet.opacityPercent=opacityOptions[id-opacityItem];
-        if(id==startupItem && !setStartupShortcut(shortcut,!startsOnLogin)){
-            MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+        if(id==startupItem){
+            if(!startsOnLogin && isTemporaryExecutable(update::executablePath())){
+                MessageBoxW(control,L"请先把程序解压到常用目录，再开启开机自启动。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
+            }else if(!setStartupShortcut(shortcut,!startsOnLogin)){
+                MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+            }
         }
-        if(id==updateItem)updater.show(control);
+        if(id==updateItem){
+            if(isTemporaryExecutable(update::executablePath())){
+                MessageBoxW(control,L"请先把程序解压到常用目录，再检查更新。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
+            }else updater.show(control);
+        }
         if(id && id!=startupItem && id!=updateItem)settings(true);
         dirty=true;
     }
@@ -694,7 +1113,7 @@ struct App {
                             double u=t-start;
                             if(u>=6)pet.drop(t);
                             else pet.drag=u>=3;
-                            pet.orange=u>=7;
+                            pet.coat=u>=7?Coat::Orange:Coat::Black;
                             if(u>=8&&pet.actionTime<0)pet.play(black_roll,.64,t);
                         }else{
                             if(held && !(GetAsyncKeyState(VK_LBUTTON)&0x8000)){
@@ -705,9 +1124,17 @@ struct App {
                         double dt=std::clamp(t-last,.001,.1);
                         double period=pet.render(p,t,dt,highPerformance);
                         if(!benchmark)laser.set(pet.drag?2:1);
+                        bool startupRefreshed=true;
+                        if(!benchmark && total==0){
+                            startupRefreshed=refreshStartupShortcut(startupShortcut(),update::executablePath());
+                        }
                         if(ready){
                             SetEvent(ready);
                             ready=nullptr;
+                        }
+                        if(!startupRefreshed){
+                            MessageBoxW(control,L"猫猫光标已启动，但无法刷新开机自启动。请在托盘菜单里关闭后再开启该选项。",
+                                L"猫猫光标",MB_OK|MB_ICONWARNING);
                         }
                         if(helper){
                             update::cleanHelper(helper);
