@@ -21,11 +21,17 @@ class Dialog {
 
     bool switchingEdition() const {return target!=installedEdition;}
 
-    void configure(State next,const wchar_t* message,const wchar_t* left=nullptr,const wchar_t* right=L"关闭"){
-        state=next;
-        SetWindowTextW(text,message);
+    void setMessage(const wchar_t* message){
+        std::wstring content=L"https://github.com/ICLiuLi/CatCursor4Win\r\n\r\n\r\n";
+        content+=message;
+        SetWindowTextW(text,content.c_str());
         SendMessageW(text,EM_SETSEL,0,0);
         SendMessageW(text,EM_SCROLLCARET,0,0);
+    }
+
+    void configure(State next,const wchar_t* message,const wchar_t* left=nullptr,const wchar_t* right=L"关闭"){
+        state=next;
+        setMessage(message);
         ShowWindow(primary,left?SW_SHOW:SW_HIDE);
         if(left)SetWindowTextW(primary,left);
         SetWindowTextW(secondary,right);
@@ -123,7 +129,7 @@ class Dialog {
         if(state==State::installing)return;
         if(worker.joinable()){
             cancelled=true;
-            SetWindowTextW(text,L"正在取消…");
+            setMessage(L"正在取消…");
             EnableWindow(secondary,FALSE);
             return;
         }
