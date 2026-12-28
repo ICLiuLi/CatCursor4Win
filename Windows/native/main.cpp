@@ -29,7 +29,7 @@ constexpr double rearStretchReachScale=1.5, rearStretchRecoveryScale=1.5;
 constexpr double rearStretchHoldAt=rearStretchPeak*rearStretchClipSeconds*rearStretchReachScale;
 constexpr double rearStretchRecoveryClipSeconds=rearStretchClipSeconds*rearStretchRecoveryScale;
 constexpr double rearStretchSeconds=rearStretchHoldAt+stretchHoldSeconds+(1-rearStretchRelease)*rearStretchRecoveryClipSeconds;
-constexpr double fastWakeLaunchSeconds=.24;
+constexpr double fastWakeLaunchSeconds=1.;
 constexpr double followStepSeconds=.16;
 constexpr double lyingSeconds=20, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.

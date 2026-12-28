@@ -1,4 +1,4 @@
-# 猫猫光标 · Windows v1.4.1
+# 猫猫光标 · Windows v1.4.2
 
 适用于 Windows 10 / 11 x64。先退出旧版，再解压并运行 CatCursor.exe。无需安装 WebView2、.NET 或 Node.js。程序未签名。
 

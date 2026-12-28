@@ -4,7 +4,7 @@
 <p align="center">一只住在 Windows 托盘里、会追鼠标、推毛线球和睡觉的小猫。</p>
 <p align="center"><a href="https://github.com/ICLiuLi/CatCursor4Win/releases/latest">下载 Windows 版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可</a></p>
 
-| Windows x64 下载 | v1.4.1 ZIP 大小 | 包含的猫咪 |
+| Windows x64 下载 | v1.4.2 ZIP 大小 | 包含的猫咪 |
 | --- | ---: | --- |
 | [精简版（普通包）](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | 约 112 MB | 黑猫、橘猫 |
 | [完整版](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64-Full.zip) | 约 378 MB | 黑猫、橘猫，加上银渐层、三花德文、蓝灰英长及各自的专属动作 |
@@ -122,6 +122,14 @@ Get-Content .\benchmark.txt
 可以用 `--benchmark 120` 测试 120 FPS 调度。显示器的实际画面刷新仍取决于 Windows 的显示设置。
 
 ## 更新日志
+
+### v1.4.2 · 追逐衔接与更新提示
+
+**共同更新**
+
+- 修复眩晕和滚轮翻滚结束后可能卡在限速追逐的问题。
+- 起身、快速醒来、眩晕和翻滚后接入正常追逐的加速过渡统一为 1 秒。
+- 「检查更新」弹窗顶部显示项目地址。
 
 ### v1.4.1 · 修复起身后追不上鼠标
 
