@@ -13,6 +13,8 @@ inline int guardMain(const wchar_t* args){
     return 0;
 }
 struct Laser {
+    static constexpr double coreRadius=5;
+    static double cursorRadius(){return coreRadius*GetSystemMetrics(SM_CXCURSOR)/32;}
     HANDLE active=nullptr,guard=nullptr;
     HCURSOR dot=nullptr,blank=nullptr;
     int mode=0;
@@ -30,8 +32,8 @@ struct Laser {
         SelectObject(dc,old);DeleteDC(dc);
         for(int y=0;y<n;y++)for(int x=0;x<n;x++){
             double r=std::hypot(x-n/2,y-n/2)*32/n;
-            int a=hidden?0:r<=5?255:int(std::max(0.,12-r)*17);
-            int w=(r<1.1||r>3.5&&r<=5)?a:0;
+            int a=hidden?0:r<=coreRadius?255:int(std::max(0.,12-r)*17);
+            int w=(r<1.1||r>3.5&&r<=coreRadius)?a:0;
             static_cast<DWORD*>(data)[y*n+x]=(DWORD(a)<<24)|(a<<16)|(w<<8)|w;
         }
         ICONINFO icon{FALSE,DWORD(n/2),DWORD(n/2),mask,color};

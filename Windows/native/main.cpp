@@ -222,6 +222,7 @@ struct Pet {
     int refreshHz=defaultRefreshHz;
     bool screenDirty=true;
     double nextDisplayCheck=0;
+    double cursorRadius=Laser::coreRadius;
     double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
@@ -599,6 +600,37 @@ struct Pet {
         py=std::clamp(py,area.top+std::min(80*s,(area.bottom-area.top)/2.),
                          area.bottom-std::min(12*s,(area.bottom-area.top)/2.));
     }
+    void restHome(POINT p,double s,double& homeX,double& homeY) const {
+        homeX=p.x-36*s*std::sin(restYaw);
+        homeY=p.y-36*s*.42*std::cos(restYaw);
+        if(const auto* breed=breedRest();breed && breed->jump.count){
+            bound(homeX,homeY,s);
+            homeX=std::min(homeX,area.right-std::min(breed->boardRight*s,(area.right-area.left)/2.));
+            homeY=std::max(homeY,area.top+std::min(breed->boardTop*s,(area.bottom-area.top)/2.));
+            return;
+        }
+        homeX+=std::max(3.,4*s);
+        homeY-=(coat==Coat::Black?std::max(7.,10*s):std::max(15.,18*s))+
+            std::max(0.,cursorRadius-Laser::coreRadius);
+        const double preferredX=homeX,preferredY=homeY;
+        bound(homeX,homeY,s);
+        if(homeX>=preferredX && homeY<=preferredY)return;
+
+        // Bounds of the seated and sleeping sprites relative to their anchor.
+        // If the preferred anchor is clipped, clear the cursor on a whole axis.
+        const double clearance=cursorRadius+4;
+        const double above=p.y-22*s-clearance;
+        const double top=area.top+std::min(80*s,(area.bottom-area.top)/2.);
+        if(above>=top){
+            homeY=std::min(homeY,above);
+        }else{
+            const double right=p.x+55*s+clearance;
+            const double left=p.x-90*s-clearance;
+            const double minX=area.left+std::min(32*s,(area.right-area.left)/2.);
+            const double maxX=area.right-std::min(32*s,(area.right-area.left)/2.);
+            homeX=right<=maxX?std::max(homeX,right):std::max(minX,left);
+        }
+    }
     void updateScreen(POINT p,double t){
         if(screen && (sleeping||seated||lyingDown) && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
         sampleWakeCursor(p,t);
@@ -611,6 +643,7 @@ struct Pet {
         bool initial=screen==nullptr;
         bool moved=monitor!=screen || !EqualRect(&area,&info.rcMonitor) || dpi!=a/96.;
         screen=monitor;area=info.rcMonitor;dpi=a/96.;
+        cursorRadius=Laser::cursorRadius();
         screenDirty=false;nextDisplayCheck=t+2;
         DEVMODE mode{};mode.dmSize=sizeof(mode);
         refreshHz=defaultRefreshHz;
@@ -810,12 +843,8 @@ struct Pet {
             }
         }else if(!drag && !rejoining && t-actionTime>=duration && quiet>=restDelaySeconds &&
                  (restStart>=0 || travelSpeed<stopSpeed)){
-            double homeX=p.x-36*s*std::sin(restYaw),homeY=p.y-36*s*.42*std::cos(restYaw);
-            bound(homeX,homeY,s);
-            if(breed && breed->jump.count){
-                homeX=std::min(homeX,area.right-std::min(breed->boardRight*s,(area.right-area.left)/2.));
-                homeY=std::max(homeY,area.top+std::min(breed->boardTop*s,(area.bottom-area.top)/2.));
-            }
+            double homeX=0,homeY=0;
+            restHome(p,s,homeX,homeY);
             rest(t,s,homeX,homeY,clip,progress,hz);
         }else{
             restStart=-1;
