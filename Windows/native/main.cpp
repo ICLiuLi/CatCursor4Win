@@ -483,13 +483,14 @@ struct Pet {
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
         breedAction=BreedAction::None;
         stoppedAt=-1;
-        if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first ||
-           clip.first==black_wakeFromBack.first || clip.first==black_sleepTurn.first ||
-           clip.first==black_lieDown.first || clip.first==black_sitDown.first){
+        const bool resumeTracking=clip.first==black_spinFall.first || clip.first==black_roll.first ||
+            clip.first==black_lieDown.first || clip.first==black_sitDown.first;
+        if(resumeTracking || clip.first==black_wake.first || clip.first==black_wakeFromBack.first ||
+           clip.first==black_sleepTurn.first){
             followAfter=t+seconds;
             rejoining=true;
             slowWakeFollow=false;
-            fastWakeLaunch=clip.first==black_lieDown.first || clip.first==black_sitDown.first;
+            fastWakeLaunch=resumeTracking;
             travelSpeed=0;
             if(clip.dirs>1){
                 double directionStep=tau/clip.dirs;
