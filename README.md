@@ -4,7 +4,7 @@
 <p align="center">一只住在 Windows 托盘里、会追鼠标、推毛线球和睡觉的小猫。</p>
 <p align="center"><a href="https://github.com/ICLiuLi/CatCursor4Win/releases/latest">下载 Windows 版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可</a></p>
 
-| Windows x64 下载 | v1.4.0 ZIP 大小 | 包含的猫咪 |
+| Windows x64 下载 | v1.4.1 ZIP 大小 | 包含的猫咪 |
 | --- | ---: | --- |
 | [精简版（普通包）](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | 约 112 MB | 黑猫、橘猫 |
 | [完整版](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64-Full.zip) | 约 378 MB | 黑猫、橘猫，加上银渐层、三花德文、蓝灰英长及各自的专属动作 |
@@ -123,6 +123,12 @@ Get-Content .\benchmark.txt
 
 ## 更新日志
 
+### v1.4.1 · 修复起身后追不上鼠标
+
+**共同更新**
+
+- 修复了所有小猫从某个休眠状态恢复的时候会卡在限速阶段的问题。
+
 ### v1.4.0 · 三种新猫咪与专属动作
 
 **共同更新**
@@ -136,7 +142,7 @@ Get-Content .\benchmark.txt
 - 新增银渐层、三花德文和蓝灰英长，可在托盘菜单切换并记住选择。
 - 银渐层会搁头睡、蜷睡和仰睡。德文会跃上高板，伏在板沿垂下一只前爪，醒后再跳下来。英长会侧躺动耳，在侧睡和两种仰睡之间轮换。
 - 为三只新猫分别制作了从坐姿、趴姿和睡姿到伸展、追逐的过渡。
-- 补上三只新猫坐姿的左右歪头和小问号，已下载 v1.4.0 完整版的用户可在「检查更新」中重新下载。
+- 补上三只新猫坐姿的左右歪头和小问号。
 
 ### v1.3.5 · 动画抖动修复与重新下载
 

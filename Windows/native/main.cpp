@@ -30,6 +30,7 @@ constexpr double rearStretchHoldAt=rearStretchPeak*rearStretchClipSeconds*rearSt
 constexpr double rearStretchRecoveryClipSeconds=rearStretchClipSeconds*rearStretchRecoveryScale;
 constexpr double rearStretchSeconds=rearStretchHoldAt+stretchHoldSeconds+(1-rearStretchRelease)*rearStretchRecoveryClipSeconds;
 constexpr double fastWakeLaunchSeconds=.24;
+constexpr double followStepSeconds=.16;
 constexpr double lyingSeconds=20, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
 constexpr double fastWakeCursorDistance=360; // DPI-normalized pixels.
@@ -342,6 +343,14 @@ struct Pet {
         wakeSampleTime=t;wakeCursor=p;
     }
 #ifdef CATCURSOR_FULL
+    void resumeBreedPursuit(double t,bool slow,bool connectStep){
+        slowWakeFollow=slow;
+        fastWakeLaunch=!slow;
+        stepIntoFollow=connectStep;
+        if(connectStep)phase=.25;
+        breedAction=BreedAction::None;
+        action={};duration=0;followAfter=t;
+    }
     void sampleBreedWake(POINT p,double t){
         if(!rejoining)return;
         measureWakeCursor(p,t);
@@ -384,20 +393,16 @@ struct Pet {
         case BreedAction::RearRecover:
             if(t>=followAfter){
                 const bool fromFollow=breedAction==BreedAction::Follow;
-                slowWakeFollow=!fromFollow && breedAction==BreedAction::RearRecover && !fast;
-                fastWakeLaunch=!fromFollow && !slowWakeFollow;
+                const bool slow=breedAction==BreedAction::RearRecover && !fast;
                 if(!fromFollow && breed.jump.count){
-                    jumpToSlow=slowWakeFollow;
-                    slowWakeFollow=fastWakeLaunch=false;
+                    jumpToSlow=slow;
                     startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds);
                     break;
                 }
-                if(fromFollow){
-                    if(breed.jump.count && action.first==breed.followProne.first)landOffBoard();
-                    phase=.25;stepIntoFollow=true;
-                }
-                breedAction=BreedAction::None;
-                action={};duration=0;followAfter=t;
+                if(fromFollow && breed.jump.count && action.first==breed.followProne.first)landOffBoard();
+                // Awake exits and fast wakes blend directly into normal tracking.
+                // Waiting to catch the pointer with a capped speed can keep the cat behind it.
+                resumeBreedPursuit(t,slow,fromFollow && !fast);
             }
             break;
         case BreedAction::RearStretch:
@@ -407,12 +412,10 @@ struct Pet {
             if(t>=followAfter)startBreedAction(BreedAction::RearRecover,pose.rearRecover,t,pose.rearRecoverSeconds);
             break;
         case BreedAction::Jump:
+            if(fast)jumpToSlow=false;
             if(t>=followAfter){
                 landOffBoard();
-                slowWakeFollow=jumpToSlow && !fast;
-                fastWakeLaunch=!slowWakeFollow;
-                phase=.25;stepIntoFollow=true;breedAction=BreedAction::None;
-                action={};duration=0;followAfter=t;
+                resumeBreedPursuit(t,jumpToSlow,jumpToSlow);
             }
             break;
         case BreedAction::None:
@@ -482,9 +485,10 @@ struct Pet {
         if(clip.first==black_spinFall.first || clip.first==black_roll.first || clip.first==black_wake.first ||
            clip.first==black_wakeFromBack.first || clip.first==black_sleepTurn.first ||
            clip.first==black_lieDown.first || clip.first==black_sitDown.first){
-            followAfter=clip.first==black_lieDown.first?t:t+seconds;
+            followAfter=t+seconds;
             rejoining=true;
-            slowWakeFollow=fastWakeLaunch=false;
+            slowWakeFollow=false;
+            fastWakeLaunch=clip.first==black_lieDown.first || clip.first==black_sitDown.first;
             travelSpeed=0;
             if(clip.dirs>1){
                 double directionStep=tau/clip.dirs;
@@ -797,7 +801,7 @@ struct Pet {
             if(breedAction==BreedAction::RearHold)progress=1;
             if(breedAction==BreedAction::RestLeadIn)progress=breedLeadFrom+(breedLeadTo-breedLeadFrom)*progress;
             if(breedAction==BreedAction::SleepTurn)progress=breedLeadFrom+(1-breedLeadFrom)*progress;
-            if(clip.first==black_sitDown.first)riseFrame(t,clip,progress);
+            if(clip.first==black_sitDown.first || clip.first==black_lieDown.first)riseFrame(t,clip,progress);
             if(clip.first==black_wake.first || clip.first==black_wakeFromBack.first)progress=wakeProgress;
             if(clip.first==black_wakeRearStretch.first)progress=rearStretchProgress(t-actionTime);
             if(clip.first==black_sleepTurn.first){
@@ -846,6 +850,7 @@ struct Pet {
             double stepX=(tx-x)*follow,stepY=(ty-y)*follow;
             x+=stepX;y+=stepY;
             travelSpeed+=(std::hypot(stepX,stepY)/(s*dt)-travelSpeed)*(1-std::exp(-dt*18));
+            if(stepIntoFollow && (t-followAfter>=followStepSeconds || travelSpeed>walkSpeed))stepIntoFollow=false;
             if(drag){
                 pushSpeed+=(std::hypot(dx,dy)/(s*dt)-pushSpeed)*(1-std::exp(-dt*23));
                 clip=gait(pushSpeed,true);
@@ -855,8 +860,7 @@ struct Pet {
                 }
             }else if(duration>0 && t-actionTime<duration){
                 clip=action;progress=(t-actionTime)/duration;
-                if(clip.first==black_lieDown.first)riseFrame(t,clip,progress);
-            }else if(stepIntoFollow && t-followAfter<.16){
+            }else if(stepIntoFollow){
                 clip=black_slowWalk;
                 progress=phase=std::fmod(.25+(t-followAfter),1.);
             }else if(travelSpeed>stopSpeed){
@@ -874,7 +878,6 @@ struct Pet {
                 hz=30;
             }
         }
-        if(stepIntoFollow && t-followAfter>=.16)stepIntoFollow=false;
         if(clip.first!=black_idle.first || dx || dy)stoppedAt=-1;
         if(breed){
             seated=restStart>=0 && (clip.first==breed->sit.first || clip.first==breed->sitDown.first);
