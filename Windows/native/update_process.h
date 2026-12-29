@@ -11,11 +11,15 @@ class Handle {
     HANDLE handle=nullptr;
 public:
     explicit Handle(HANDLE value=nullptr):handle(value){}
-    ~Handle(){if(*this)CloseHandle(handle);}
+    ~Handle(){reset();}
     Handle(const Handle&)=delete;
     Handle& operator=(const Handle&)=delete;
     HANDLE get() const {return handle;}
     explicit operator bool() const {return handle && handle!=INVALID_HANDLE_VALUE;}
+    void reset(){
+        if(*this)CloseHandle(handle);
+        handle=nullptr;
+    }
 };
 
 inline std::wstring executablePath(){
@@ -27,6 +31,29 @@ inline std::wstring executablePath(){
 }
 
 inline std::wstring quote(const std::wstring& path){return L"\""+path+L"\"";}
+inline constexpr wchar_t renameFlag[]=L"--rename-meowse";
+inline constexpr wchar_t renamedReadyFlag[]=L"--update-renamed";
+inline constexpr wchar_t localFlag[]=L"--local-target";
+inline constexpr wchar_t createFlag[]=L"--create-target";
+inline constexpr wchar_t startupFlag[]=L"--enable-startup";
+inline constexpr wchar_t rememberFlag[]=L"--remember-installation";
+
+struct InstallOptions {
+    bool local=false,create=false,rename=false,enableStartup=false,remember=false;
+};
+
+inline std::wstring stagePath(const std::wstring& target){
+    return target+L".update-"+std::to_wstring(GetCurrentProcessId())+L"-"+
+        std::to_wstring(GetTickCount64())+L".exe";
+}
+
+inline std::wstring meowseInstallPath(const std::wstring& exe){
+    const auto slash=exe.find_last_of(L"\\/");
+    if(slash==std::wstring::npos ||
+       CompareStringOrdinal(exe.c_str()+slash+1,-1,L"CatCursor.exe",-1,TRUE)!=CSTR_EQUAL)return {};
+    return exe.substr(0,slash+1)+L"Meowse.exe";
+}
+
 inline std::wstring handleText(HANDLE handle){return std::to_wstring(reinterpret_cast<uintptr_t>(handle));}
 inline HANDLE parseHandle(const wchar_t* value){
     wchar_t* end=nullptr;

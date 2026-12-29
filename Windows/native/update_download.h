@@ -1,5 +1,5 @@
 #pragma once
-#include "update_process.h"
+#include "update_version.h"
 #include "third_party/picojson.h"
 #include "third_party/miniz_tinfl.h"
 #include <winhttp.h>
@@ -12,21 +12,39 @@
 namespace update {
 constexpr wchar_t github[]=L"github.com";
 constexpr wchar_t api[]=L"api.github.com";
-constexpr wchar_t releasePath[]=L"/repos/ICLiuLi/CatCursor4Win/releases?per_page=30&page=";
 constexpr char githubUrl[]="https://github.com";
-constexpr char releaseRoot[]="/ICLiuLi/CatCursor4Win/releases";
-enum class Edition : unsigned { Base=0, Full=1 };
 #ifdef CATCURSOR_FULL
 constexpr Edition installedEdition=Edition::Full;
 #else
 constexpr Edition installedEdition=Edition::Base;
 #endif
-inline const char* assetName(Edition edition){
-    return edition==Edition::Full?"CatCursor-Windows-x64-Full.zip":"CatCursor-Windows-x64.zip";
-}
-constexpr uint64_t maxPackageBytes=512ull*1024*1024;
+struct ReleaseSource {
+    const wchar_t* projectUrl;
+    const wchar_t* apiPath;
+    const char* releaseRoot;
+    std::string_view executable;
+    std::array<const char*,2> packages;
 
-inline void require(bool ok){if(!ok)throw std::runtime_error("Update failed");}
+    const char* package(Edition edition) const {return packages[static_cast<unsigned>(edition)];}
+};
+inline constexpr ReleaseSource legacySource{
+    L"https://github.com/ICLiuLi/CatCursor4Win",
+    L"/repos/ICLiuLi/CatCursor4Win/releases?per_page=30&page=",
+    "/ICLiuLi/CatCursor4Win/releases","CatCursor.exe",
+    {"CatCursor-Windows-x64.zip","CatCursor-Windows-x64-Full.zip"}
+};
+inline constexpr ReleaseSource meowseSource{
+    L"https://github.com/ICLiuLi/Meowse",
+    L"/repos/ICLiuLi/Meowse/releases?per_page=30&page=",
+    "/ICLiuLi/Meowse/releases","Meowse.exe",
+    {"Meowse-Windows-x64.zip","Meowse-Windows-x64-Full.zip"}
+};
+#ifdef CATCURSOR_BRAND_MEOWSE
+inline constexpr const ReleaseSource& currentSource=meowseSource;
+#else
+inline constexpr const ReleaseSource& currentSource=legacySource;
+#endif
+constexpr uint64_t maxPackageBytes=512ull*1024*1024;
 
 class Internet {
     HINTERNET handle;
@@ -43,8 +61,9 @@ class Download {
                                  WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0)};
     Internet connection;
     Internet request;
+    bool notFound=false;
 public:
-    Download(const wchar_t* host,const std::wstring& path,bool json):
+    Download(const wchar_t* host,const std::wstring& path,bool json,bool allowNotFound=false):
         connection(WinHttpConnect(session.get(),host,INTERNET_DEFAULT_HTTPS_PORT,0)),
         request(WinHttpOpenRequest(connection.get(),L"GET",path.c_str(),nullptr,WINHTTP_NO_REFERER,
                                    WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE|WINHTTP_FLAG_REFRESH)){
@@ -56,8 +75,11 @@ public:
             WINHTTP_NO_REQUEST_DATA,0,0,0) && WinHttpReceiveResponse(request.get(),nullptr));
         DWORD status=0,size=sizeof(status);
         require(WinHttpQueryHeaders(request.get(),WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,
-            WINHTTP_HEADER_NAME_BY_INDEX,&status,&size,WINHTTP_NO_HEADER_INDEX) && status==200);
+            WINHTTP_HEADER_NAME_BY_INDEX,&status,&size,WINHTTP_NO_HEADER_INDEX));
+        notFound=allowNotFound && status==404;
+        require(status==200 || notFound);
     }
+    bool missing() const {return notFound;}
     DWORD read(void* data,DWORD size){
         DWORD received=0;
         require(WinHttpReadData(request.get(),data,size,&received)!=FALSE);
@@ -91,7 +113,6 @@ inline std::wstring wide(const std::string& input){
     return result;
 }
 
-using Version=std::array<unsigned,3>;
 inline bool parseVersion(const std::string& tag,Version& version){
     size_t at=tag.empty() || tag[0]!='v'?0:1;
     for(size_t part=0;part<version.size();++part){
@@ -108,25 +129,6 @@ inline bool parseVersion(const std::string& tag,Version& version){
     return at==tag.size();
 }
 
-inline Version fileVersion(const std::wstring& exe,Edition* edition=nullptr){
-    DWORD unused=0;
-    DWORD bytes=GetFileVersionInfoSizeW(exe.c_str(),&unused);
-    require(bytes>0 && bytes<=1024*1024);
-    std::vector<unsigned char> data(bytes);
-    require(GetFileVersionInfoW(exe.c_str(),0,bytes,data.data())!=FALSE);
-    void* value=nullptr;
-    UINT size=0;
-    require(VerQueryValueW(data.data(),L"\\",&value,&size) && size>=sizeof(VS_FIXEDFILEINFO));
-    const auto& version=*static_cast<VS_FIXEDFILEINFO*>(value);
-    require(version.dwSignature==VS_FFI_SIGNATURE);
-    if(edition){
-        const unsigned value=LOWORD(version.dwProductVersionLS);
-        require(value<=static_cast<unsigned>(Edition::Full));
-        *edition=static_cast<Edition>(value);
-    }
-    return {HIWORD(version.dwProductVersionMS),LOWORD(version.dwProductVersionMS),HIWORD(version.dwProductVersionLS)};
-}
-
 inline std::wstring versionText(const Version& v){
     return L"v"+std::to_wstring(v[0])+L"."+std::to_wstring(v[1])+L"."+std::to_wstring(v[2]);
 }
@@ -135,10 +137,11 @@ struct Release {
     Version version{};
     std::string tag,notes,path,digest;
     uint64_t bytes=0;
+    const ReleaseSource* source=&currentSource;
 };
 
-inline std::string packagePath(const std::string& tag,Edition edition=Edition::Base){
-    return std::string(releaseRoot)+"/download/"+tag+"/"+assetName(edition);
+inline std::string packagePath(const ReleaseSource& source,const std::string& tag,Edition edition){
+    return std::string(source.releaseRoot)+"/download/"+tag+"/"+source.package(edition);
 }
 
 inline bool validDigest(std::string_view digest){
@@ -156,38 +159,45 @@ inline std::string field(const picojson::value& object,const char* key){
     return item.is<std::string>()?item.get<std::string>():std::string{};
 }
 
-inline std::vector<Release> apiReleases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
+inline void appendApiReleases(const picojson::array& entries,const ReleaseSource& source,
+                              const Version& current,Edition edition,std::vector<Release>& result){
+    for(const auto& entry:entries){
+        if(!entry.is<picojson::object>())continue;
+        if(entry.get("draft").evaluate_as_boolean() || entry.get("prerelease").evaluate_as_boolean())continue;
+        Release release;
+        release.source=&source;
+        release.tag=field(entry,"tag_name");
+        if(!parseVersion(release.tag,release.version) || release.version<current)continue;
+        release.notes=field(entry,"body");
+        const auto& assets=entry.get("assets");
+        if(!assets.is<picojson::array>())continue;
+        const auto path=packagePath(source,release.tag,edition);
+        for(const auto& asset:assets.get<picojson::array>()){
+            if(field(asset,"name")!=source.package(edition) || field(asset,"state")!="uploaded")continue;
+            if(field(asset,"browser_download_url")!=githubUrl+path)continue;
+            const auto& size=asset.get("size");
+            if(!size.is<double>() || size.get<double>()<30 || size.get<double>()>double(maxPackageBytes))continue;
+            release.path=path;
+            release.bytes=uint64_t(size.get<double>());
+            release.digest=field(asset,"digest");
+            result.push_back(std::move(release));
+            break;
+        }
+    }
+}
+
+inline std::vector<Release> apiReleases(const ReleaseSource& source,const Version& current,
+                                       const std::atomic<bool>& cancelled,Edition edition,bool optional=false){
     std::vector<Release> result;
     for(unsigned page=1;page<=20;++page){
         require(!cancelled);
-        Download request(api,releasePath+std::to_wstring(page),true);
+        Download request(api,source.apiPath+std::to_wstring(page),true,optional && page==1);
+        if(request.missing())return {};
         const auto data=readText(request);
         picojson::value json;
         require(picojson::parse(json,data).empty() && json.is<picojson::array>());
         const auto& entries=json.get<picojson::array>();
-        for(const auto& entry:entries){
-            if(!entry.is<picojson::object>())continue;
-            if(entry.get("draft").evaluate_as_boolean() || entry.get("prerelease").evaluate_as_boolean())continue;
-            Release release;
-            release.tag=field(entry,"tag_name");
-            if(!parseVersion(release.tag,release.version) || release.version<current)continue;
-            release.notes=field(entry,"body");
-            const auto& assets=entry.get("assets");
-            if(assets.is<picojson::array>()){
-                for(const auto& asset:assets.get<picojson::array>()){
-                    if(field(asset,"name")!=assetName(edition) || field(asset,"state")!="uploaded")continue;
-                    const auto path=packagePath(release.tag,edition);
-                    if(field(asset,"browser_download_url")!=githubUrl+path)continue;
-                    const auto& size=asset.get("size");
-                    if(!size.is<double>() || size.get<double>()<30 || size.get<double>()>double(maxPackageBytes))continue;
-                    release.path=path;
-                    release.bytes=uint64_t(size.get<double>());
-                    release.digest=field(asset,"digest");
-                    break;
-                }
-            }
-            if(!release.path.empty())result.push_back(std::move(release));
-        }
+        appendApiReleases(entries,source,current,edition,result);
         if(entries.size()<30){
             sortReleases(result);
             return result;
@@ -227,7 +237,55 @@ inline void writeAll(HANDLE file,const unsigned char* data,DWORD size){
     require(WriteFile(file,data,size,&written,nullptr) && written==size);
 }
 
-// The official ZIP puts a sized CatCursor.exe entry first. The ZIP itself is never written to disk.
+inline bool launchInstaller(const std::wstring& target,const std::wstring& stage,HANDLE guard,
+                            const InstallOptions& options){
+    std::wstring installer;
+    try{
+        const HRSRC resource=FindResourceW(nullptr,MAKEINTRESOURCEW(105),RT_RCDATA);
+        require(resource!=nullptr);
+        const DWORD bytes=SizeofResource(nullptr,resource);
+        const void* data=LockResource(LoadResource(nullptr,resource));
+        require(data && bytes);
+        wchar_t temp[MAX_PATH]{};
+        const DWORD size=GetTempPathW(MAX_PATH,temp);
+        require(size && size<MAX_PATH);
+        const auto path=std::wstring(temp)+L"CatCursor-update-"+std::to_wstring(GetCurrentProcessId())+
+            L"-"+std::to_wstring(GetTickCount64())+L".exe";
+        {
+            Handle file(CreateFileW(path.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
+            require(bool(file));
+            installer=path;
+            writeAll(file.get(),static_cast<const unsigned char*>(data),bytes);
+        }
+        auto duplicate=[](HANDLE handle,DWORD access){
+            HANDLE inherited=nullptr;
+            require(DuplicateHandle(GetCurrentProcess(),handle,GetCurrentProcess(),&inherited,access,TRUE,0)!=FALSE);
+            return inherited;
+        };
+        SECURITY_ATTRIBUTES inheritance{sizeof(inheritance),nullptr,TRUE};
+        Handle mainProcess(duplicate(GetCurrentProcess(),SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION)),
+               guardProcess(guard?duplicate(guard,SYNCHRONIZE):CreateEventW(&inheritance,TRUE,TRUE,nullptr));
+        require(bool(guardProcess));
+        HANDLE handles[]={mainProcess.get(),guardProcess.get()};
+        PROCESS_INFORMATION child{};
+        auto args=L" "+quote(target)+L" "+quote(stage)+L" "+handleText(handles[0])+L" "+handleText(handles[1]);
+        auto add=[&](const wchar_t* option){args+=L" ";args+=option;};
+        if(options.local)add(localFlag);
+        if(options.create)add(createFlag);
+        if(options.rename)add(renameFlag);
+        if(options.enableStartup)add(startupFlag);
+        if(options.remember)add(rememberFlag);
+        require(launchWithHandles(installer,args,handles,2,child));
+        CloseHandle(child.hThread);
+        CloseHandle(child.hProcess);
+        return true;
+    }catch(...){
+        if(!installer.empty())DeleteFileW(installer.c_str());
+        return false;
+    }
+}
+
+// The official ZIP puts the executable for its release source first. The ZIP is never written to disk.
 template<class Reader>
 inline void unpack(Reader& request,const Release& release,const std::wstring& destination,std::wstring& stage,
                    const std::atomic<bool>& cancelled,std::atomic<unsigned>& percent){
@@ -259,9 +317,10 @@ inline void unpack(Reader& request,const Release& release,const std::wstring& de
     const unsigned name=little16(input.data()+26),extra=little16(input.data()+28);
     require(!(flags&9) && (method==0 || method==8) && remaining && expected &&
             expected<=maxPackageBytes && uint64_t(remaining)+30+name+extra<=release.bytes);
-    require(name==sizeof("CatCursor.exe")-1 && extra<=input.size());
+    const auto executable=release.source->executable;
+    require(name==executable.size() && extra<=input.size());
     exact(input.data(),name);
-    require(std::string(reinterpret_cast<char*>(input.data()),name)=="CatCursor.exe");
+    require(std::string_view(reinterpret_cast<char*>(input.data()),name)==executable);
     exact(input.data(),extra);
 
     Handle output(CreateFileW(destination.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,

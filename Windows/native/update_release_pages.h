@@ -95,7 +95,8 @@ inline std::string releasePageNotes(std::string_view body){
     throw std::runtime_error("Incomplete release notes");
 }
 
-inline bool appendReleasePage(std::string_view html,const Version& current,std::vector<Release>& result,Edition edition){
+inline bool appendReleasePage(std::string_view html,const ReleaseSource& source,const Version& current,
+                              std::vector<Release>& result,Edition edition){
     constexpr std::string_view marker="<section id=\"release-";
     constexpr std::string_view notesMarker="data-test-selector=\"body-content\"";
     const auto pagination=html.find("<div class=\"paginate-container");
@@ -115,6 +116,7 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
         const auto notes=section.find(notesMarker);
         // GitHub labels prereleases even when their tag is numeric.
         Release release;
+        release.source=&source;
         release.tag=list.substr(0,tagEnd);
         if(parseVersion(release.tag,release.version) && release.version>=current &&
            section.substr(0,notes).find(">Pre-release</span>")==std::string_view::npos){
@@ -123,7 +125,7 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
                 require(body!=std::string_view::npos);
                 release.notes=releasePageNotes(section.substr(body+1));
             }
-            release.path=packagePath(release.tag,edition);
+            release.path=packagePath(source,release.tag,edition);
             result.push_back(std::move(release));
         }
         list.remove_prefix(sectionEnd+sizeof("</section>")-1);
@@ -136,12 +138,14 @@ inline bool appendReleasePage(std::string_view html,const Version& current,std::
 
 inline std::string webPackageDigest(const Release& release,bool allowMissing=false);
 
-inline std::vector<Release> webReleases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
+inline std::vector<Release> webReleases(const ReleaseSource& source,const Version& current,
+                                       const std::atomic<bool>& cancelled,Edition edition,bool optional){
     std::vector<Release> result;
     for(unsigned page=1;page<=60;++page){
         require(!cancelled);
-        Download request(github,wide(releaseRoot)+L"?page="+std::to_wstring(page),false);
-        if(!appendReleasePage(readText(request),current,result,edition)){
+        Download request(github,wide(source.releaseRoot)+L"?page="+std::to_wstring(page),false,optional && page==1);
+        if(request.missing())return {};
+        if(!appendReleasePage(readText(request),source,current,result,edition)){
             sortReleases(result);
             for(auto& release:result){
                 require(!cancelled);
@@ -155,14 +159,35 @@ inline std::vector<Release> webReleases(const Version& current,const std::atomic
     throw std::runtime_error("Too many release pages");
 }
 
-inline std::vector<Release> releases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
+inline std::vector<Release> sourceReleases(const ReleaseSource& source,const Version& current,
+                                          const std::atomic<bool>& cancelled,Edition edition,bool optional=false){
     try{
-        return apiReleases(current,cancelled,edition);
+        return apiReleases(source,current,cancelled,edition,optional);
     }catch(const std::runtime_error&){
-        return webReleases(current,cancelled,edition);
+        return webReleases(source,current,cancelled,edition,optional);
     }
 }
 
+// The last CatCursor builds can jump to any newer Windows release from Meowse.
+template<class ReadSource>
+inline std::vector<Release> selectReleases(const ReleaseSource& installed,const Version& current,
+                                           const std::atomic<bool>& cancelled,ReadSource read){
+    if(&installed==&legacySource){
+        try{
+            auto next=read(meowseSource,true);
+            if(!next.empty() && next.front().version>current)return next;
+        }catch(const std::runtime_error&){
+            require(!cancelled);
+        }
+    }
+    return read(installed,false);
+}
+
+inline std::vector<Release> releases(const Version& current,const std::atomic<bool>& cancelled,Edition edition){
+    return selectReleases(currentSource,current,cancelled,[&](const ReleaseSource& source,bool optional){
+        return sourceReleases(source,current,cancelled,edition,optional);
+    });
+}
 inline std::string releasePageDigest(std::string_view html,const std::string& path,bool allowMissing=false){
     const auto link=html.find("<a href=\""+path+"\"");
     if(link==std::string_view::npos && allowMissing)return {};
@@ -187,7 +212,7 @@ inline std::string releasePageDigest(std::string_view html,const std::string& pa
 }
 
 inline std::string webPackageDigest(const Release& release,bool allowMissing){
-    Download request(github,wide(std::string(releaseRoot)+"/expanded_assets/"+release.tag),false);
+    Download request(github,wide(std::string(release.source->releaseRoot)+"/expanded_assets/"+release.tag),false);
     return releasePageDigest(readText(request),release.path,allowMissing);
 }
 }

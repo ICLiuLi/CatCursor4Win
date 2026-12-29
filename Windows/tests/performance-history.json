@@ -1,0 +1,209 @@
+[
+  {
+    "version": "v1.4.3",
+    "local": false,
+    "build_version": "1.4.3",
+    "date": "2026-12-29",
+    "environment": {
+      "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+      "windows": "10.0.26200",
+      "toolchain": "LLVM-MinGW"
+    },
+    "results": [
+      {
+        "seconds": 10.0137,
+        "frames": 589.0,
+        "fps": 58.8195,
+        "minimum_interval_ms": 16.6962,
+        "target_hz": 60.0,
+        "active_p95_ms": 17.3116,
+        "active_maximum_ms": 18.2767,
+        "active_samples": 588.0,
+        "edition": "base",
+        "cpu_seconds": 0.796875,
+        "peak_private_bytes": 6078464,
+        "peak_working_set_bytes": 24870912,
+        "exe_bytes": 115298816
+      },
+      {
+        "seconds": 10.0071,
+        "frames": 1158.0,
+        "fps": 115.718,
+        "minimum_interval_ms": 8.3562,
+        "target_hz": 120.0,
+        "active_p95_ms": 8.973,
+        "active_maximum_ms": 10.5178,
+        "active_samples": 1157.0,
+        "edition": "base",
+        "cpu_seconds": 1.328125,
+        "peak_private_bytes": 9363456,
+        "peak_working_set_bytes": 27860992,
+        "exe_bytes": 115298816
+      },
+      {
+        "seconds": 10.0168,
+        "frames": 589.0,
+        "fps": 58.8015,
+        "minimum_interval_ms": 16.7004,
+        "target_hz": 60.0,
+        "active_p95_ms": 17.3741,
+        "active_maximum_ms": 18.0526,
+        "active_samples": 588.0,
+        "edition": "full",
+        "cpu_seconds": 0.640625,
+        "peak_private_bytes": 6717440,
+        "peak_working_set_bytes": 24809472,
+        "exe_bytes": 381880832
+      },
+      {
+        "seconds": 10.0039,
+        "frames": 1158.0,
+        "fps": 115.754,
+        "minimum_interval_ms": 8.3573,
+        "target_hz": 120.0,
+        "active_p95_ms": 8.9243,
+        "active_maximum_ms": 9.471,
+        "active_samples": 1157.0,
+        "edition": "full",
+        "cpu_seconds": 1.21875,
+        "peak_private_bytes": 9826304,
+        "peak_working_set_bytes": 27918336,
+        "exe_bytes": 381880832
+      }
+    ]
+  },
+  {
+    "version": "v1.4.3",
+    "local": true,
+    "build_version": "1.4.3",
+    "date": "2026-12-29",
+    "environment": {
+      "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+      "windows": "10.0.26200",
+      "toolchain": "LLVM-MinGW"
+    },
+    "results": [
+      {
+        "seconds": 10.0137,
+        "frames": 589.0,
+        "fps": 58.8195,
+        "minimum_interval_ms": 16.6962,
+        "target_hz": 60.0,
+        "active_p95_ms": 17.3116,
+        "active_maximum_ms": 18.2767,
+        "active_samples": 588.0,
+        "edition": "base",
+        "cpu_seconds": 0.796875,
+        "peak_private_bytes": 6078464,
+        "peak_working_set_bytes": 24870912,
+        "exe_bytes": 115298816
+      },
+      {
+        "seconds": 10.0071,
+        "frames": 1158.0,
+        "fps": 115.718,
+        "minimum_interval_ms": 8.3562,
+        "target_hz": 120.0,
+        "active_p95_ms": 8.973,
+        "active_maximum_ms": 10.5178,
+        "active_samples": 1157.0,
+        "edition": "base",
+        "cpu_seconds": 1.328125,
+        "peak_private_bytes": 9363456,
+        "peak_working_set_bytes": 27860992,
+        "exe_bytes": 115298816
+      },
+      {
+        "seconds": 10.0168,
+        "frames": 589.0,
+        "fps": 58.8015,
+        "minimum_interval_ms": 16.7004,
+        "target_hz": 60.0,
+        "active_p95_ms": 17.3741,
+        "active_maximum_ms": 18.0526,
+        "active_samples": 588.0,
+        "edition": "full",
+        "cpu_seconds": 0.640625,
+        "peak_private_bytes": 6717440,
+        "peak_working_set_bytes": 24809472,
+        "exe_bytes": 381880832
+      },
+      {
+        "seconds": 10.0039,
+        "frames": 1158.0,
+        "fps": 115.754,
+        "minimum_interval_ms": 8.3573,
+        "target_hz": 120.0,
+        "active_p95_ms": 8.9243,
+        "active_maximum_ms": 9.471,
+        "active_samples": 1157.0,
+        "edition": "full",
+        "cpu_seconds": 1.21875,
+        "peak_private_bytes": 9826304,
+        "peak_working_set_bytes": 27918336,
+        "exe_bytes": 381880832
+      }
+    ]
+  },
+  {
+    "version": "v1.4.2",
+    "local": false,
+    "build_version": "v1.4.2",
+    "date": "2026-12-29",
+    "environment": {
+      "cpu": "AMD Ryzen 9 9950X 16-Core Processor",
+      "windows": "10.0.26200",
+      "toolchain": "GitHub Release"
+    },
+    "results": [
+      {
+        "seconds": 10.0103,
+        "frames": 589.0,
+        "fps": 58.8397,
+        "minimum_interval_ms": 16.6819,
+        "target_hz": 60.0,
+        "edition": "base",
+        "cpu_seconds": 0.65625,
+        "peak_private_bytes": 6062080,
+        "peak_working_set_bytes": 24936448,
+        "exe_bytes": 115019264
+      },
+      {
+        "seconds": 10.006,
+        "frames": 1158.0,
+        "fps": 115.73,
+        "minimum_interval_ms": 8.3488,
+        "target_hz": 120.0,
+        "edition": "base",
+        "cpu_seconds": 1.09375,
+        "peak_private_bytes": 9252864,
+        "peak_working_set_bytes": 27967488,
+        "exe_bytes": 115019264
+      },
+      {
+        "seconds": 10.0158,
+        "frames": 589.0,
+        "fps": 58.8073,
+        "minimum_interval_ms": 16.6934,
+        "target_hz": 60.0,
+        "edition": "full",
+        "cpu_seconds": 0.65625,
+        "peak_private_bytes": 6578176,
+        "peak_working_set_bytes": 24756224,
+        "exe_bytes": 381599232
+      },
+      {
+        "seconds": 10.0048,
+        "frames": 1158.0,
+        "fps": 115.744,
+        "minimum_interval_ms": 8.3468,
+        "target_hz": 120.0,
+        "edition": "full",
+        "cpu_seconds": 1.046875,
+        "peak_private_bytes": 9826304,
+        "peak_working_set_bytes": 27889664,
+        "exe_bytes": 381599232
+      }
+    ]
+  }
+]

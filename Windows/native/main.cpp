@@ -3,6 +3,7 @@
 #include <shellapi.h>
 #include <shellscalingapi.h>
 #include <shlobj.h>
+#include <wtsapi32.h>
 #include <chrono>
 #include <string>
 #include <fstream>
@@ -11,10 +12,12 @@
 #include "graphics.h"
 #include "laser.h"
 #include "update_ui.h"
+#include "resource.h"
 
 constexpr double pi=3.141592653589793, tau=2*pi, restYaw=-pi/4;
 constexpr int defaultRefreshHz=60, maxRefreshHz=120;
 constexpr double restDelaySeconds=5;
+constexpr double restingCursorProbeSeconds=.25;
 constexpr double stopSwaySeconds=2.4;
 constexpr double sitDownSeconds=.45, sitSeconds=15, standUpSeconds=.4;
 constexpr double firstSitSway=2.5, secondSitSway=9.1, sitSwaySeconds=3.4;
@@ -36,7 +39,26 @@ constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
 constexpr double fastWakeCursorDistance=360; // DPI-normalized pixels.
 constexpr double slowWakeSpeed=150; // DPI-normalized pixels per second.
 constexpr double stopSpeed=4, slowWalkSpeed=30, walkSpeed=90, runSpeed=265;
-constexpr std::array<int,4> opacityOptions{100,75,50,25};
+constexpr int minOpacityPercent=25,maxOpacityPercent=100;
+
+enum class TightFollowAction { RestPosition, Sit, Prone, Wake, Dizzy, BoardExit, Count };
+struct TightFollowOption {TightFollowAction action;const char* key;const wchar_t* label;bool checked;};
+constexpr TightFollowOption tightFollowOptions[]={
+    {TightFollowAction::RestPosition,"tightRestPosition",L"停步后就近休息",false},
+    {TightFollowAction::Sit,"tightSit",L"坐姿后直接跟随",true},
+    {TightFollowAction::Prone,"tightProne",L"趴姿后直接跟随",true},
+    {TightFollowAction::Wake,"tightWake",L"睡醒后跳过伸展和慢追",true},
+    {TightFollowAction::Dizzy,"tightDizzy",L"眩晕转圈时继续跟随",false},
+    {TightFollowAction::BoardExit,"tightBoardExit",L"三花德文加快下板",false},
+};
+struct TightFollow {
+    bool enabled=false;
+    std::array<bool,static_cast<size_t>(TightFollowAction::Count)> selected{};
+    TightFollow(){
+        for(const auto& option:tightFollowOptions)selected[static_cast<size_t>(option.action)]=option.checked;
+    }
+    bool applies(TightFollowAction action) const {return enabled && selected[static_cast<size_t>(action)];}
+};
 
 enum class Coat {
     Black, Orange,
@@ -116,49 +138,6 @@ constexpr BreedRest longhairRest{
 };
 #endif
 
-std::wstring startupShortcut(){
-    PWSTR folder=nullptr;
-    const HRESULT result=SHGetKnownFolderPath(FOLDERID_Startup,0,nullptr,&folder);
-    const std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> path(folder,CoTaskMemFree);
-    if(FAILED(result))return {};
-    return std::wstring(path.get())+L"\\CatCursor.lnk";
-}
-
-std::wstring resolvedPath(const std::wstring& path){
-    update::Handle file(CreateFileW(path.c_str(),0,FILE_SHARE_READ|FILE_SHARE_WRITE|FILE_SHARE_DELETE,
-        nullptr,OPEN_EXISTING,FILE_FLAG_BACKUP_SEMANTICS,nullptr));
-    if(!file)return path;
-    const DWORD length=GetFinalPathNameByHandleW(file.get(),nullptr,0,FILE_NAME_NORMALIZED);
-    if(!length)return path;
-    std::wstring result(length,L'\0');
-    const DWORD copied=GetFinalPathNameByHandleW(file.get(),result.data(),length,FILE_NAME_NORMALIZED);
-    if(!copied || copied>=length)return path;
-    result.resize(copied);
-    return result;
-}
-
-bool isTemporaryExecutable(const std::wstring& exe){
-    const auto actual=resolvedPath(exe);
-    auto inFolder=[&](std::wstring folder){
-        if(folder.empty())return false;
-        while(folder.size()>3 && (folder.back()==L'\\' || folder.back()==L'/'))folder.pop_back();
-        folder=resolvedPath(folder);
-        if(folder.back()!=L'\\')folder+=L'\\';
-        return actual.size()>folder.size() &&
-            CompareStringOrdinal(actual.c_str(),int(folder.size()),folder.c_str(),int(folder.size()),TRUE)==CSTR_EQUAL;
-    };
-    std::wstring temp(32768,L'\0');
-    const DWORD size=GetTempPathW(DWORD(temp.size()),temp.data());
-    if(size && size<temp.size()){
-        temp.resize(size);
-        if(inFolder(temp))return true;
-    }
-    PWSTR folder=nullptr;
-    const HRESULT result=SHGetKnownFolderPath(FOLDERID_LocalAppData,0,nullptr,&folder);
-    const std::unique_ptr<wchar_t,decltype(&CoTaskMemFree)> local(folder,CoTaskMemFree);
-    return SUCCEEDED(result) && folder && inFolder(std::wstring(folder)+L"\\Temp");
-}
-
 bool writeStartupShortcut(const std::wstring& shortcut,const std::wstring& exe,bool existingOnly){
     if(shortcut.empty() || exe.empty())return false;
     const auto workingDirectory=exe.substr(0,exe.find_last_of(L'\\'));
@@ -186,20 +165,38 @@ bool writeStartupShortcut(const std::wstring& shortcut,const std::wstring& exe,b
         GetFileAttributesW(shortcut.c_str())==INVALID_FILE_ATTRIBUTES && GetLastError()==ERROR_FILE_NOT_FOUND;
 }
 
-bool setStartupShortcut(const std::wstring& shortcut,bool enabled){
-    if(enabled)return writeStartupShortcut(shortcut,update::executablePath(),false);
+bool removeStartupShortcut(const std::wstring& shortcut){
     if(shortcut.empty())return false;
     if(DeleteFileW(shortcut.c_str()))return true;
     return GetLastError()==ERROR_FILE_NOT_FOUND;
 }
 
-bool refreshStartupShortcut(const std::wstring& shortcut,const std::wstring& exe){
-    if(shortcut.empty())return false;
-    const DWORD attributes=GetFileAttributesW(shortcut.c_str());
-    if(attributes==INVALID_FILE_ATTRIBUTES)return GetLastError()==ERROR_FILE_NOT_FOUND;
-    if(attributes&FILE_ATTRIBUTE_DIRECTORY)return false;
-    if(isTemporaryExecutable(exe))return true;
-    return writeStartupShortcut(shortcut,exe,true);
+bool completeInstallation(const installation::Storage& dirs,const std::wstring& shortcut,
+                          const std::wstring& exe,const std::wstring& previous,bool enableStartup,bool remember=false){
+    const auto oldStartup=installation::shortcutTarget(shortcut);
+    const auto oldRecord=installation::remembered(dirs);
+    const bool ownsStartup=installation::samePath(previous,oldStartup);
+    const bool ownsRecord=installation::samePath(previous,oldRecord);
+    const bool setStartup=enableStartup || (ownsStartup && !installation::samePath(exe,oldStartup));
+    const bool saveRecord=remember || enableStartup || ownsRecord || ownsStartup;
+    if(!saveRecord && !setStartup)return true;
+    const auto priorRecord=installation::readRecord(dirs.active);
+    const bool changeRecord=saveRecord && !installation::samePath(exe,priorRecord);
+    if(changeRecord && !installation::remember(dirs.active,exe))return false;
+    if(setStartup && !writeStartupShortcut(shortcut,exe,!enableStartup)){
+        if(changeRecord)installation::remember(dirs.active,priorRecord);
+        return false;
+    }
+    return true;
+}
+
+bool stageLocalCopy(const std::wstring& source,const std::wstring& target,HANDLE guard,
+                    const update::InstallOptions& options){
+    const auto pending=update::stagePath(target);
+    if(!CopyFileW(source.c_str(),pending.c_str(),TRUE))return false;
+    if(update::launchInstaller(target,pending,guard,options))return true;
+    DeleteFileW(pending.c_str());
+    return false;
 }
 
 double ease(double t){
@@ -214,9 +211,26 @@ double now(){
     static auto start=steady_clock::now();
     return duration<double>(steady_clock::now()-start).count();
 }
+struct FrameTiming {
+    std::vector<double> activeGaps;
+    void add(double gap,bool previousWasActive){
+        if(previousWasActive && gap>0)activeGaps.push_back(gap);
+    }
+    double longest() const {
+        return activeGaps.empty()?0:*std::max_element(activeGaps.begin(),activeGaps.end());
+    }
+    double p95(){
+        if(activeGaps.empty())return 0;
+        const size_t index=(activeGaps.size()*95+99)/100-1;
+        auto sample=activeGaps.begin()+index;
+        std::nth_element(activeGaps.begin(),sample,activeGaps.end());
+        return *sample;
+    }
+};
 struct Pet {
     Atlas atlas;
     Layer cat,yarn;
+    TightFollow tightFollow;
     HMONITOR screen=nullptr;
     RECT area{};
     int refreshHz=defaultRefreshHz;
@@ -233,7 +247,7 @@ struct Pet {
     double restStart=-1,restX=0,restY=0,restAngle=restYaw,approachYaw=restYaw,approachSeconds=0;
     bool walkHome=false,sleeping=false;
     bool seated=false,lyingDown=false;
-    double restProgress=0,sleepRoll=0,sleepPoseStart=-1;
+    double restProgress=0,sleepRoll=0,sleepPoseStart=-1,restStillUntil=-1;
     Clip restClip{},riseLeadIn{};
     double riseProgress=0,riseLeadInSeconds=0,riseLeadInFrom=0,riseLeadInTo=0;
     int sleepLoopsBeforeTurn=0;
@@ -244,7 +258,7 @@ struct Pet {
     double lastTurn=-10;
     int direction=0,turns=0;
     int size=78;
-    int opacityPercent=100;
+    int opacityPercent=maxOpacityPercent;
     Coat coat=Coat::Black;
     bool drag=false;
     enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
@@ -253,13 +267,32 @@ struct Pet {
     double breedLeadFrom=0,breedLeadTo=0;
     Clip breedFollowClip{};
     double breedFollowSeconds=0;
-    bool jumpToSlow=false,stepIntoFollow=false;
+    bool jumpToSlow=false,stepIntoFollow=false,immediateBoardFollow=false;
     POINT last{},wakeCursor{};
     Clip action{};
     double duration=0;
 
     bool holdsPosition(double t) const {
         return rejoining && t<followAfter;
+    }
+    bool tracksDuring(Clip clip) const {
+        return clip.first==black_roll.first ||
+            (clip.first==black_spinFall.first && tightFollow.applies(TightFollowAction::Dizzy));
+    }
+    bool skipsRestRecovery() const {
+        if(sleeping)return tightFollow.applies(TightFollowAction::Wake);
+        if(seated)return tightFollow.applies(TightFollowAction::Sit);
+        return lyingDown && tightFollow.applies(TightFollowAction::Prone);
+    }
+    void finishRecovery(){
+        rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;
+        breedAction=BreedAction::None;
+    }
+    void resumeTracking(double t){
+        finishRecovery();
+        sleeping=seated=lyingDown=false;
+        action=restClip={};duration=0;actionTime=-10;
+        lastMove=t;restStart=stoppedAt=-1;
     }
     void startSleepPose(double t){
         sleepPoseStart=t;
@@ -288,13 +321,31 @@ struct Pet {
         wakeProgress=0;wakeFrameTime=t;wakeHoldUntil=0;
         startBreedAction(BreedAction::FrontStretch,breedRest()->sleep[breedSleepIndex].wake,t,breedSlowFrontSeconds);
     }
+    void startBoardExit(double t,bool slow){
+        const auto& breed=*breedRest();
+        const bool quick=tightFollow.applies(TightFollowAction::BoardExit);
+        jumpToSlow=slow && !quick;
+        immediateBoardFollow=immediateBoardFollow || quick;
+        startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds*(quick?.5:1.));
+    }
     void interruptBreedRest(double t){
         const auto& breed=*breedRest();
+        const bool skipRecovery=skipsRestRecovery();
+        const bool onBoard=breed.jump.count && !seated &&
+            (restClip.first!=breed.lieDown.first || restProgress>=breed.boardApproach);
+        if(skipRecovery && !onBoard){
+            resumeTracking(t);
+            return;
+        }
+        const bool quickBoard=onBoard && tightFollow.applies(TightFollowAction::BoardExit);
+        immediateBoardFollow=onBoard && (skipRecovery || quickBoard);
         rejoining=true;slowWakeFollow=fastWakeLaunch=false;
         lastMove=t;restStart=-1;stoppedAt=-1;travelSpeed=0;
         wakeCursorSpeed=0;wakeSampleTime=-1;
         if(sleeping){
-            if(breedTurning(restClip)){
+            if(skipRecovery){
+                startBoardExit(t,false);
+            }else if(breedTurning(restClip)){
                 breedLeadFrom=restProgress;
                 startBreedAction(BreedAction::SleepTurn,restClip,t,
                     (1-restProgress)*breed.sleep[breedSleepIndex].turnSeconds);
@@ -329,6 +380,10 @@ struct Pet {
             }
             breedFollowClip=fromSit?breed.followSit:fromChin?breed.followChin:breed.followProne;
             breedFollowSeconds=fromSit?breed.followSitSeconds:fromChin?breed.followChinSeconds:breed.followProneSeconds;
+            if(quickBoard){
+                lead*=.5;
+                breedFollowSeconds*=.5;
+            }
             if(lead>0)startBreedAction(BreedAction::RestLeadIn,restClip,t,lead);
             else startBreedAction(BreedAction::Follow,breedFollowClip,t,breedFollowSeconds);
         }
@@ -396,11 +451,16 @@ struct Pet {
                 const bool fromFollow=breedAction==BreedAction::Follow;
                 const bool slow=breedAction==BreedAction::RearRecover && !fast;
                 if(!fromFollow && breed.jump.count){
-                    jumpToSlow=slow;
-                    startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds);
+                    startBoardExit(t,slow);
                     break;
                 }
-                if(fromFollow && breed.jump.count && action.first==breed.followProne.first)landOffBoard();
+                if(fromFollow && breed.jump.count && action.first==breed.followProne.first){
+                    landOffBoard();
+                    if(immediateBoardFollow){
+                        resumeTracking(t);
+                        break;
+                    }
+                }
                 // Awake exits and fast wakes blend directly into normal tracking.
                 // Waiting to catch the pointer with a capped speed can keep the cat behind it.
                 resumeBreedPursuit(t,slow,fromFollow && !fast);
@@ -416,7 +476,8 @@ struct Pet {
             if(fast)jumpToSlow=false;
             if(t>=followAfter){
                 landOffBoard();
-                resumeBreedPursuit(t,jumpToSlow,jumpToSlow);
+                if(immediateBoardFollow)resumeTracking(t);
+                else resumeBreedPursuit(t,jumpToSlow,jumpToSlow);
             }
             break;
         case BreedAction::None:
@@ -443,6 +504,10 @@ struct Pet {
             return;
         }
 #endif
+        if(skipsRestRecovery()){
+            resumeTracking(t);
+            return;
+        }
         if(sleeping){
             if(sleepRoll>0 && sleepRoll<1){
                 clip=black_sleepTurn;
@@ -483,14 +548,18 @@ struct Pet {
         action=clip;duration=seconds;actionTime=t;lastMove=t;restStart=-1;
         breedAction=BreedAction::None;
         stoppedAt=-1;
-        const bool resumeTracking=clip.first==black_spinFall.first || clip.first==black_roll.first ||
+        if(tracksDuring(clip)){
+            finishRecovery();
+            return;
+        }
+        const bool resumeAfterAction=clip.first==black_spinFall.first ||
             clip.first==black_lieDown.first || clip.first==black_sitDown.first;
-        if(resumeTracking || clip.first==black_wake.first || clip.first==black_wakeFromBack.first ||
+        if(resumeAfterAction || clip.first==black_wake.first || clip.first==black_wakeFromBack.first ||
            clip.first==black_sleepTurn.first){
             followAfter=t+seconds;
             rejoining=true;
             slowWakeFollow=false;
-            fastWakeLaunch=resumeTracking;
+            fastWakeLaunch=resumeAfterAction;
             travelSpeed=0;
             if(clip.dirs>1){
                 double directionStep=tau/clip.dirs;
@@ -588,6 +657,9 @@ struct Pet {
         if(speed>stopSpeed)return pushing?black_pushLastStep:black_lastStep;
         return pushing?black_stretch:black_idle;
     }
+    int scaledOpacity(int alpha=255) const {
+        return (alpha*opacityPercent+50)/100;
+    }
     void selectCoat(Coat selected,double t){
         if(coat==selected)return;
         coat=selected;
@@ -602,9 +674,34 @@ struct Pet {
                          area.bottom-std::min(12*s,(area.bottom-area.top)/2.));
     }
     void restHome(POINT p,double s,double& homeX,double& homeY) const {
+        const auto* breed=breedRest();
+        const bool onBoard=breed && breed->jump.count;
+        const double clearance=cursorRadius+4;
+        const double above=p.y-22*s-clearance;
+        const double right=p.x+55*s+clearance;
+        const double left=p.x-90*s-clearance;
+        const double top=area.top+std::min(80*s,(area.bottom-area.top)/2.);
+        const double minX=area.left+std::min(32*s,(area.right-area.left)/2.);
+        const double maxX=area.right-std::min(32*s,(area.right-area.left)/2.);
+        if(tightFollow.applies(TightFollowAction::RestPosition) && !onBoard){
+            // Keep the anchor near the last position, using the nearest clear side of the cursor.
+            homeX=restStart>=0?restX:x;homeY=restStart>=0?restY:y;
+            bound(homeX,homeY,s);
+            if(homeY<=above || homeX>=right || homeX<=left)return;
+            double bestDistance=HUGE_VAL;
+            double clearX=homeX,clearY=homeY;
+            auto consider=[&](double nextX,double nextY){
+                const double distance=std::hypot(nextX-homeX,nextY-homeY);
+                if(distance<bestDistance){bestDistance=distance;clearX=nextX;clearY=nextY;}
+            };
+            if(above>=top)consider(homeX,above);
+            if(right<=maxX)consider(right,homeY);
+            if(left>=minX)consider(left,homeY);
+            if(std::isfinite(bestDistance)){homeX=clearX;homeY=clearY;return;}
+        }
         homeX=p.x-36*s*std::sin(restYaw);
         homeY=p.y-36*s*.42*std::cos(restYaw);
-        if(const auto* breed=breedRest();breed && breed->jump.count){
+        if(onBoard){
             bound(homeX,homeY,s);
             homeX=std::min(homeX,area.right-std::min(breed->boardRight*s,(area.right-area.left)/2.));
             homeY=std::max(homeY,area.top+std::min(breed->boardTop*s,(area.bottom-area.top)/2.));
@@ -619,21 +716,15 @@ struct Pet {
 
         // Bounds of the seated and sleeping sprites relative to their anchor.
         // If the preferred anchor is clipped, clear the cursor on a whole axis.
-        const double clearance=cursorRadius+4;
-        const double above=p.y-22*s-clearance;
-        const double top=area.top+std::min(80*s,(area.bottom-area.top)/2.);
         if(above>=top){
             homeY=std::min(homeY,above);
         }else{
-            const double right=p.x+55*s+clearance;
-            const double left=p.x-90*s-clearance;
-            const double minX=area.left+std::min(32*s,(area.right-area.left)/2.);
-            const double maxX=area.right-std::min(32*s,(area.right-area.left)/2.);
             homeX=right<=maxX?std::max(homeX,right):std::max(minX,left);
         }
     }
     void updateScreen(POINT p,double t){
         if(screen && (sleeping||seated||lyingDown) && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
+        if(rejoining && tracksDuring(action))finishRecovery();
         sampleWakeCursor(p,t);
         if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
@@ -657,7 +748,10 @@ struct Pet {
             bound(x,y,s);
             sleeping=seated=lyingDown=false;released=-10;stoppedAt=-1;vx=vy=travelSpeed=pushSpeed=0;
             if(rejoining){rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;duration=0;}
-            breedAction=BreedAction::None;action=restClip={};duration=0;
+            breedAction=BreedAction::None;restClip={};
+            if(initial || !tracksDuring(action) || t-actionTime>=duration){
+                action={};duration=0;
+            }
         }
         if(moved)restStart=-1;
     }
@@ -667,6 +761,16 @@ struct Pet {
     static double seatedSwayProgress(double seatedTime){
         const double start=seatedTime<secondSitSway?firstSitSway:secondSitSway;
         return std::clamp((seatedTime-start)/sitSwaySeconds,0.,1.);
+    }
+    void waitUntilRestEvent(double elapsed){
+        restStillUntil=restStart+elapsed;
+    }
+    void scheduleSeatedRest(double elapsed,double seatedAt){
+        const double seatedTime=elapsed-seatedAt;
+        if(seatedTime<firstSitSway)waitUntilRestEvent(seatedAt+firstSitSway);
+        else if(seatedTime>=firstSitSway+sitSwaySeconds && seatedTime<secondSitSway)
+            waitUntilRestEvent(seatedAt+secondSitSway);
+        else if(seatedTime>=secondSitSway+sitSwaySeconds)waitUntilRestEvent(seatedAt+sitSeconds);
     }
     void restBreed(const BreedRest& breed,double t,double elapsed,Clip& clip,double& progress,int& hz){
         const double seatedAt=approachSeconds+breed.sitDownSeconds;
@@ -678,23 +782,32 @@ struct Pet {
             clip=breed.sitDown;progress=(elapsed-approachSeconds)/breed.sitDownSeconds;
         }else if(elapsed<lieAt){
             clip=breed.sit;progress=seatedSwayProgress(elapsed-seatedAt);
+            scheduleSeatedRest(elapsed,seatedAt);
             if(progress==0 || progress==1)hz=10;
         }else if(elapsed<proneAt){
             clip=breed.lieDown;progress=(elapsed-lieAt)/breed.lieSeconds;
         }else if(elapsed<dozeAt){
             clip=breed.prone;progress=0;hz=10;
-            if(breed.chinLower.count && elapsed>=chinAt){
-                if(elapsed<chinAt+breed.chinLowerSeconds){
+            waitUntilRestEvent(dozeAt);
+            if(breed.chinLower.count){
+                if(elapsed<chinAt)waitUntilRestEvent(chinAt);
+                else if(elapsed<chinAt+breed.chinLowerSeconds){
                     clip=breed.chinLower;progress=(elapsed-chinAt)/breed.chinLowerSeconds;hz=30;
+                    restStillUntil=-1;
                 }else clip=breed.chinDown;
-            }else if(breed.lookLeft.count && elapsed>=proneAt+firstEarFlick){
+            }else if(breed.lookLeft.count){
                 const double period=breed.lookSeconds+earReactionPause;
                 const double sinceFirst=elapsed-proneAt-firstEarFlick;
-                const int index=int(sinceFirst/period);
-                const double local=sinceFirst-index*period;
-                if(local<breed.lookSeconds && elapsed-local+breed.lookSeconds<=dozeAt){
+                const int index=sinceFirst<0?0:int(sinceFirst/period);
+                const double start=proneAt+firstEarFlick+index*period;
+                const double local=elapsed-start;
+                if(local>=0 && local<breed.lookSeconds && start+breed.lookSeconds<=dozeAt){
                     clip=(firstEarLeft==(index%2==0))?breed.lookLeft:breed.lookRight;
                     progress=local/breed.lookSeconds;hz=30;
+                    restStillUntil=-1;
+                }else{
+                    const double next=local<0?start:start+period;
+                    if(next+breed.lookSeconds<=dozeAt)waitUntilRestEvent(next);
                 }
             }
         }else if(elapsed<dozeAt+breed.dozeSeconds){
@@ -758,13 +871,16 @@ struct Pet {
         }else if(elapsed<sitEnd){
             clip=black_sit;
             progress=seatedSwayProgress(elapsed-sitDownEnd);
+            scheduleSeatedRest(elapsed,sitDownEnd);
         }else if(elapsed<standUpEnd){
             clip=black_sitDown;progress=1-(elapsed-sitEnd)/standUpSeconds;
         }else if(elapsed<circleEnd){
             progress=(elapsed-standUpEnd)/circleSeconds;
             double yaw=restYaw+tau*ease(progress);
-            x+=13*s*(std::cos(restYaw)-std::cos(yaw));
-            y+=13*s*.55*(std::sin(yaw)-std::sin(restYaw));
+            if(!tightFollow.applies(TightFollowAction::RestPosition)){
+                x+=13*s*(std::cos(restYaw)-std::cos(yaw));
+                y+=13*s*.55*(std::sin(yaw)-std::sin(restYaw));
+            }
             angle=std::remainder(yaw,tau);
             bound(x,y,s);
             clip=black_circle;
@@ -774,6 +890,7 @@ struct Pet {
             clip=black_lieDown;progress=1;hz=10;
             const double lyingTime=elapsed-lieDownEnd;
             const double sinceFirst=lyingTime-firstEarFlick;
+            waitUntilRestEvent(lieDownEnd+lyingSeconds);
             if(sinceFirst>=0){
                 const double period=earReactionSeconds+earReactionPause;
                 const int flick=int(sinceFirst/period);
@@ -782,8 +899,11 @@ struct Pet {
                 if(age<earReactionSeconds && start+earReactionSeconds<=lyingSeconds){
                     clip=(firstEarLeft==(flick%2==0))?black_earFlickLeft:black_earFlickRight;
                     progress=age/earReactionSeconds;hz=30;
+                    restStillUntil=-1;
+                }else if(start+period+earReactionSeconds<=lyingSeconds){
+                    waitUntilRestEvent(lieDownEnd+start+period);
                 }
-            }
+            }else if(firstEarFlick+earReactionSeconds<=lyingSeconds)waitUntilRestEvent(lieDownEnd+firstEarFlick);
         }else if(elapsed<lieDownEnd+lyingSeconds+dozeSeconds){
             clip=black_doze;progress=(elapsed-lieDownEnd-lyingSeconds)/dozeSeconds;hz=24;
         }else{
@@ -807,6 +927,7 @@ struct Pet {
         }
     }
     double render(POINT p,double t,double dt,bool highPerformance=false){
+        restStillUntil=-1;
         double s=dpi*size/100.;
         double dx=p.x-last.x,dy=p.y-last.y;
         if(dx||dy){
@@ -859,7 +980,8 @@ struct Pet {
             double gap=(drag?48:36)*s;
             double tx=p.x-gap*std::sin(angle),ty=p.y-gap*.42*std::cos(angle);
             bound(tx,ty,s);
-            double follow=1-std::exp(-dt*(drag?28:15));
+            const double response=drag?28:(tightFollow.enabled?32:15);
+            double follow=1-std::exp(-dt*response);
             if(fastWakeLaunch){
                 // Blend into ordinary tracking even when the pointer is still far away.
                 const double launch=ease((t-followAfter)/fastWakeLaunchSeconds);
@@ -931,7 +1053,7 @@ struct Pet {
             if(coat==Coat::Longhair)id+=longhairOffset;
 #endif
         }
-        cat.show(atlas,id,s/2,x,y,(255*opacityPercent+50)/100);
+        cat.show(atlas,id,s/2,x,y,scaledOpacity());
         if(drag || t-released<.9){
             if(drag){
                 double blend=1-std::exp(-26*dt);
@@ -944,9 +1066,11 @@ struct Pet {
             }
             spin=std::fmod(spin+std::hypot(vx,vy)*dt/(tau*17*s),1.);
             int alpha=drag?255:int(255*std::min(1.,(.9-t+released)*2));
-            yarn.show(atlas,frame(ball,0,spin),s/2,ballX,ballY,alpha);
+            yarn.show(atlas,frame(ball,0,spin),s/2,ballX,ballY,scaledOpacity(alpha));
             hz=maxRefreshHz;
+            restStillUntil=-1;
         }else yarn.hide();
+        if(!highPerformance && restStillUntil>t)return restStillUntil-t;
         return 1./(highPerformance?maxRefreshHz:hz);
     }
 };
@@ -957,13 +1081,17 @@ struct App {
     update::Dialog updater;
     NOTIFYICONDATA tray{};
     HWND control=nullptr;
+    HWND opacityDialog=nullptr;
     HANDLE timer=nullptr;
     UINT taskbar=RegisterWindowMessage(L"TaskbarCreated");
     bool paused=false,held=false,dirty=true,quit=false,benchmark=false,failed=false;
+    bool sessionNotifications=false,restoreOverlay=false;
     bool highPerformance=false;
+    bool opacityChanged=false;
     int benchmarkHz=0;
     POINT down{};
     double fps=0;
+    installation::Storage installStorage;
     std::wstring prefs;
     void setHighPerformance(bool enabled){
         highPerformance=enabled;
@@ -979,7 +1107,11 @@ struct App {
             std::ofstream file(prefs.c_str());
             file<<coatOptions[static_cast<int>(pet.coat)].key<<"\n"<<pet.size<<"\n"
                 <<"highPerformance "<<highPerformance<<"\n"
-                <<"opacity "<<pet.opacityPercent<<"\n";
+                <<"opacity "<<pet.opacityPercent<<"\n"
+                <<"tightFollow "<<pet.tightFollow.enabled<<"\n";
+            for(const auto& option:tightFollowOptions){
+                file<<option.key<<" "<<pet.tightFollow.selected[static_cast<size_t>(option.action)]<<"\n";
+            }
         }else{
             std::ifstream file(prefs.c_str());
             std::string coat;int s;
@@ -991,24 +1123,138 @@ struct App {
                 int value=0;
                 while(file>>setting>>value){
                     if(setting=="highPerformance")setHighPerformance(value==1);
-                    if(setting=="opacity" &&
-                       std::find(opacityOptions.begin(),opacityOptions.end(),value)!=opacityOptions.end()){
+                    if(setting=="tightFollow")pet.tightFollow.enabled=value==1;
+                    for(const auto& option:tightFollowOptions){
+                        if(setting==option.key && (value==0 || value==1)){
+                            pet.tightFollow.selected[static_cast<size_t>(option.action)]=value==1;
+                        }
+                    }
+                    if(setting=="opacity" && value>=minOpacityPercent && value<=maxOpacityPercent){
                         pet.opacityPercent=value;
                     }
                 }
             }
         }
     }
-    void pause(){
+    void toggleEnabled(){
         paused=!paused;held=pet.drag=false;
         if(paused){
-            wcscpy_s(tray.szTip,L"猫猫光标 · 已暂停");
+            wcscpy_s(tray.szTip,L"猫猫光标 · 已关闭");
             Shell_NotifyIcon(NIM_MODIFY,&tray);
             laser.set(0);pet.cat.hide();pet.yarn.hide();
             CancelWaitableTimer(timer);
         }else{
+            wcscpy_s(tray.szTip,L"猫猫光标");
+            Shell_NotifyIcon(NIM_MODIFY,&tray);
             pet.screen=nullptr;dirty=true;
         }
+    }
+    void updateOpacityLabel(){
+        const auto label=std::to_wstring(pet.opacityPercent)+L"%";
+        SetDlgItemTextW(opacityDialog,IDC_OPACITY_VALUE,label.c_str());
+    }
+    void saveOpacity(){
+        if(!opacityChanged)return;
+        settings(true);
+        opacityChanged=false;
+    }
+    static INT_PTR CALLBACK opacityProc(HWND window,UINT message,WPARAM wp,LPARAM lp){
+        auto self=reinterpret_cast<App*>(GetWindowLongPtrW(window,DWLP_USER));
+        if(message==WM_INITDIALOG){
+            self=reinterpret_cast<App*>(lp);
+            SetWindowLongPtrW(window,DWLP_USER,reinterpret_cast<LONG_PTR>(self));
+            self->opacityDialog=window;
+            const HWND slider=GetDlgItem(window,IDC_OPACITY_SLIDER);
+            SendMessageW(slider,TBM_SETRANGE,TRUE,MAKELPARAM(minOpacityPercent,maxOpacityPercent));
+            SendMessageW(slider,TBM_SETPAGESIZE,0,10);
+            SendMessageW(slider,TBM_SETPOS,TRUE,self->pet.opacityPercent);
+            self->updateOpacityLabel();
+            return TRUE;
+        }
+        if(!self)return FALSE;
+        if(message==WM_HSCROLL && reinterpret_cast<HWND>(lp)==GetDlgItem(window,IDC_OPACITY_SLIDER)){
+            const int value=int(SendMessageW(reinterpret_cast<HWND>(lp),TBM_GETPOS,0,0));
+            if(value!=self->pet.opacityPercent){
+                self->pet.opacityPercent=value;
+                self->opacityChanged=self->dirty=true;
+                self->updateOpacityLabel();
+            }
+            if(LOWORD(wp)!=TB_THUMBTRACK && LOWORD(wp)!=TB_THUMBPOSITION)self->saveOpacity();
+            return TRUE;
+        }
+        if(message==WM_CLOSE || (message==WM_COMMAND && (LOWORD(wp)==IDCANCEL || LOWORD(wp)==IDOK))){
+            DestroyWindow(window);
+            return TRUE;
+        }
+        if(message==WM_DESTROY){
+            self->saveOpacity();
+            self->opacityDialog=nullptr;
+        }
+        return FALSE;
+    }
+    void showOpacity(){
+        if(!opacityDialog){
+            INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_BAR_CLASSES};
+            if(!InitCommonControlsEx(&controls) ||
+               !CreateDialogParamW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(IDD_OPACITY),
+                                   control,opacityProc,reinterpret_cast<LPARAM>(this))){
+                MessageBoxW(control,L"无法打开不透明度设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                return;
+            }
+            POINT cursor{};GetCursorPos(&cursor);
+            MONITORINFO info{sizeof(info)};
+            RECT rect{};
+            if(GetMonitorInfoW(MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST),&info) &&
+               GetWindowRect(opacityDialog,&rect)){
+                const auto& work=info.rcWork;
+                SetWindowPos(opacityDialog,nullptr,(work.left+work.right-(rect.right-rect.left))/2,
+                    (work.top+work.bottom-(rect.bottom-rect.top))/2,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+            }
+            ShowWindow(opacityDialog,SW_SHOWNORMAL);
+        }
+        SetForegroundWindow(opacityDialog);
+    }
+    void enableStartup(const std::wstring& shortcut){
+        const auto exe=update::executablePath();
+        const auto remembered=installation::remembered(installStorage);
+        if(installation::samePath(exe,remembered) && !installation::temporary(exe)){
+            if(completeInstallation(installStorage,shortcut,exe,exe,true))return;
+            MessageBoxW(control,L"无法开启开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+            return;
+        }
+        auto suggested=installation::folderOf(remembered);
+        if(suggested.empty())suggested=installation::knownFolder(FOLDERID_UserProgramFiles);
+        const auto folder=installation::chooseDirectory(control,L"选择安装目录并开启自启动",suggested);
+        if(folder.empty())return;
+        auto target=installation::installedIn(folder);
+        if(target.empty())target=installation::join(folder,update::wide(std::string(update::currentSource.executable)));
+        if(installation::samePath(exe,target)){
+            if(!completeInstallation(installStorage,shortcut,exe,exe,true)){
+                MessageBoxW(control,L"无法保存安装位置和开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+            }
+            return;
+        }
+        const bool create=!installation::exists(target);
+        if(!create){
+            const auto previous=update::installedProduct(target);
+            const auto incoming=update::installedProduct(exe);
+            if(!previous.recognized || !incoming.recognized || previous.version>incoming.version){
+                MessageBoxW(control,L"此处已有同名文件或更高版本，请选择其他文件夹。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
+                return;
+            }
+            auto message=std::wstring(L"要替换这个位置的程序并开启自启动吗？\r\n")+target;
+            if(previous.edition!=incoming.edition)message+=L"\r\n这会切换精简版和完整版。";
+            if(MessageBoxW(control,message.c_str(),L"安装猫猫光标",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+        }
+        const bool rename=&update::currentSource==&update::meowseSource && !update::meowseInstallPath(target).empty();
+        if(stageLocalCopy(exe,target,laser.guard,{true,create,rename,true}))quit=true;
+        else MessageBoxW(control,L"安装无法开始，请检查文件夹的写入权限。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+    }
+    bool usingOpacityDialog() const {
+        if(!opacityDialog)return false;
+        if(const HWND capture=GetCapture();capture==opacityDialog || IsChild(opacityDialog,capture))return true;
+        POINT cursor{};
+        return GetCursorPos(&cursor) && GetAncestor(WindowFromPoint(cursor),GA_ROOT)==opacityDialog;
     }
     void menu(){
         HMENU m=CreatePopupMenu();
@@ -1021,47 +1267,57 @@ struct App {
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         constexpr UINT highPerformanceItem=5;
         constexpr UINT startupItem=6, updateItem=7, fullUpdateItem=11, opacityItem=200;
-        HMENU opacityMenu=CreatePopupMenu();
-        for(unsigned i=0;i<opacityOptions.size();++i){
-            const int value=opacityOptions[i];
-            auto label=std::to_wstring(value)+L"%";
-            AppendMenuW(opacityMenu,MF_STRING|(pet.opacityPercent==value?MF_CHECKED:0),
-                        opacityItem+i,label.c_str());
-        }
-        if(!AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(opacityMenu),L"猫咪不透明度")){
-            DestroyMenu(opacityMenu);
-        }
+        constexpr UINT tightFollowItem=210,tightFollowOptionItem=211;
+        const auto opacityLabel=L"不透明度…（"+std::to_wstring(pet.opacityPercent)+L"%）";
+        add(opacityItem,opacityLabel.c_str());
         add(highPerformanceItem,L"高性能模式（最高 120 FPS）",highPerformance);
-        const auto shortcut=startupShortcut();
+        HMENU tightFollowMenu=CreatePopupMenu();
+        AppendMenuW(tightFollowMenu,MF_STRING|(pet.tightFollow.enabled?MF_CHECKED:0),
+                    tightFollowItem,L"启用紧密跟随");
+        AppendMenuW(tightFollowMenu,MF_SEPARATOR,0,nullptr);
+        for(const auto& option:tightFollowOptions){
+            if(option.action==TightFollowAction::BoardExit && update::installedEdition==update::Edition::Base)continue;
+            const auto index=static_cast<unsigned>(option.action);
+            const UINT flags=MF_STRING|(pet.tightFollow.enabled?0:MF_GRAYED)|
+                (pet.tightFollow.selected[index]?MF_CHECKED:0);
+            AppendMenuW(tightFollowMenu,flags,tightFollowOptionItem+index,option.label);
+        }
+        if(!AppendMenuW(m,MF_POPUP,reinterpret_cast<UINT_PTR>(tightFollowMenu),L"紧密跟随")){
+            DestroyMenu(tightFollowMenu);
+        }
+        const auto shortcut=installation::shortcutPath();
         const DWORD attributes=GetFileAttributesW(shortcut.c_str());
         const bool startsOnLogin=attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY);
         add(startupItem,L"开机自启动",startsOnLogin);
         add(updateItem,L"检查更新");
         if(update::installedEdition==update::Edition::Base)add(fullUpdateItem,L"更新为完整包");
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
-        add(3,paused?L"恢复猫猫光标":L"暂停并恢复系统指针");add(4,L"退出");
+        add(3,paused?L"启动猫猫光标":L"关闭猫猫光标");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
         UINT id=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,control,nullptr);
         DestroyMenu(m);PostMessage(control,WM_NULL,0,0);
-        if(id==3)pause();
+        if(id==3)toggleEnabled();
         if(id==4)quit=true;
         for(const auto& option:coatOptions)if(id==option.menu)pet.selectCoat(option.coat,now());
         if(id==55||id==78||id==116)pet.size=id;
         if(id==highPerformanceItem)setHighPerformance(!highPerformance);
-        if(id>=opacityItem && id<opacityItem+opacityOptions.size())pet.opacityPercent=opacityOptions[id-opacityItem];
+        if(id==tightFollowItem)pet.tightFollow.enabled=!pet.tightFollow.enabled;
+        if(pet.tightFollow.enabled && id>=tightFollowOptionItem &&
+           id<tightFollowOptionItem+pet.tightFollow.selected.size()){
+            auto& selected=pet.tightFollow.selected[id-tightFollowOptionItem];
+            selected=!selected;
+        }
+        if(id==opacityItem)showOpacity();
         if(id==startupItem){
-            if(!startsOnLogin && isTemporaryExecutable(update::executablePath())){
-                MessageBoxW(control,L"请先把程序解压到常用目录，再开启开机自启动。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
-            }else if(!setStartupShortcut(shortcut,!startsOnLogin)){
-                MessageBoxW(control,L"无法更新开机自启动设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+            if(!startsOnLogin)enableStartup(shortcut);
+            else if(!removeStartupShortcut(shortcut)){
+                MessageBoxW(control,L"无法关闭开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
             }
         }
         if(id==updateItem || id==fullUpdateItem){
-            if(isTemporaryExecutable(update::executablePath())){
-                MessageBoxW(control,L"请先把程序解压到常用目录，再检查更新。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
-            }else updater.show(control,id==fullUpdateItem?update::Edition::Full:update::installedEdition);
+            updater.show(control,id==fullUpdateItem?update::Edition::Full:update::installedEdition);
         }
-        if(id && id!=startupItem && id!=updateItem && id!=fullUpdateItem)settings(true);
+        if(id && id!=startupItem && id!=updateItem && id!=fullUpdateItem && id!=opacityItem)settings(true);
         dirty=true;
     }
     void input(HRAWINPUT h){
@@ -1072,7 +1328,7 @@ struct App {
         auto f=m.usButtonFlags;
         if(!f&&!m.lLastX&&!m.lLastY)return;
         dirty=true;
-        if(!f)return;
+        if(!f || usingOpacityDialog())return;
         double t=now();
         if(f&RI_MOUSE_LEFT_BUTTON_DOWN){
             GetCursorPos(&down);held=true;pet.play(black_pawLeft,.42,t);
@@ -1085,6 +1341,23 @@ struct App {
                 pet.play(black_roll,.64,t);
         }
     }
+    void onDesktopResume(){
+        pet.screenDirty=true;
+        dirty=true;
+        if(paused || benchmark)return;
+        held=pet.drag=false;
+        pet.released=-10;
+        restoreOverlay=true;
+    }
+    void repairOverlay(){
+        // Force the next frame to upload fresh pixels, even if the frame ID is unchanged.
+        for(auto* layer:{&pet.cat,&pet.yarn}){
+            layer->hide();
+            if(layer->hwnd && !(GetWindowLongPtrW(layer->hwnd,GWL_EXSTYLE)&WS_EX_TOPMOST)){
+                SetWindowPos(layer->hwnd,HWND_TOPMOST,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
+            }
+        }
+    }
     static LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         auto self=reinterpret_cast<App*>(GetWindowLongPtr(w,GWLP_USERDATA));
         if(self)try{
@@ -1093,13 +1366,17 @@ struct App {
                 return 0;
             }
             if(msg==WM_INPUT)self->input(reinterpret_cast<HRAWINPUT>(lp));
+            if(w==self->control && ((msg==WM_WTSSESSION_CHANGE && wp==WTS_SESSION_UNLOCK) ||
+               (msg==WM_POWERBROADCAST && wp==PBT_APMRESUMEAUTOMATIC))){
+                self->onDesktopResume();
+            }
             if(msg==WM_DISPLAYCHANGE || (msg==WM_DPICHANGED && w==self->control)){
                 self->pet.screenDirty=true;
                 self->dirty=true;
             }
             if(msg==WM_APP+1){
                 if(lp==WM_RBUTTONUP)self->menu();
-                if(lp==WM_LBUTTONDBLCLK)self->pause();
+                if(lp==WM_LBUTTONDBLCLK)self->toggleEnabled();
             }
             if(msg==self->taskbar&&!self->benchmark)Shell_NotifyIcon(NIM_ADD,&self->tray);
             if(msg==WM_CLOSE||msg==WM_ENDSESSION){self->quit=true;return 0;}
@@ -1124,13 +1401,12 @@ struct App {
         timer=CreateWaitableTimerEx(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
         if(!timer)timer=CreateWaitableTimer(nullptr,FALSE,nullptr);
         check(timer!=nullptr);
-        wchar_t folder[MAX_PATH]{};
-        GetEnvironmentVariable(L"LOCALAPPDATA",folder,MAX_PATH);
-        prefs=std::wstring(folder)+L"\\CatCursor";
-        CreateDirectory(prefs.c_str(),nullptr);prefs+=L"\\preferences.txt";
+        installStorage=installation::storage();
+        prefs=installation::preparePreferences(installStorage);
         settings(false);
         if(benchmarkHz)setHighPerformance(benchmarkHz==maxRefreshHz);
         if(benchmark)return;
+        sessionNotifications=WTSRegisterSessionNotification(control,NOTIFY_FOR_THIS_SESSION)!=FALSE;
         laser.init();
         RAWINPUTDEVICE mouse{1,2,RIDEV_INPUTSINK,control};
         check(RegisterRawInputDevices(&mouse,1,sizeof(mouse))!=FALSE);
@@ -1141,14 +1417,19 @@ struct App {
         check(Shell_NotifyIcon(NIM_ADD,&tray)!=FALSE);
     }
     ~App(){
+        if(sessionNotifications)WTSUnRegisterSessionNotification(control);
+        if(opacityDialog)DestroyWindow(opacityDialog);
         laser.set(0);
         if(tray.hWnd)Shell_NotifyIcon(NIM_DELETE,&tray);
         if(timer)CloseHandle(timer);
         for(auto w:{pet.cat.hwnd,pet.yarn.hwnd,control})if(w)DestroyWindow(w);
     }
-    void run(HANDLE ready=nullptr,HANDLE helper=nullptr){
-        double last=-1,deadline=0,armed=-1,report=0,shortest=1;
+    void run(HANDLE ready=nullptr,HANDLE helper=nullptr,const std::wstring& previous={},
+             bool enableStartupOnReady=false,bool rememberOnReady=false){
+        double last=-1,deadline=0,armed=-1,report=0,shortest=1,probeAt=-1;
         int frames=0,total=0,peakHz=0;
+        bool previousWasActive=false;
+        FrameTiming timing;
         HANDLE waits[]{timer,laser.guard};
         int count=benchmark?1:2;
         double start=now();
@@ -1156,12 +1437,19 @@ struct App {
             MSG msg;
             for(int i=0;i<64 && PeekMessage(&msg,nullptr,0,0,PM_REMOVE);++i){
                 if(updater.translate(msg))continue;
+                if(opacityDialog && IsDialogMessageW(opacityDialog,&msg))continue;
                 TranslateMessage(&msg);DispatchMessage(&msg);
             }
             if(quit)break;
             double t=now();
             if(!paused){
-                if(dirty){deadline=std::min(deadline,last+1./targetHz());dirty=false;}
+                if(probeAt>=0 && t>=probeAt){
+                    // Programmatic and some remote pointer moves have no mouse raw-input message.
+                    POINT p{};
+                    if(GetCursorPos(&p) && (p.x!=pet.last.x || p.y!=pet.last.y))dirty=true;
+                    probeAt=t+restingCursorProbeSeconds;
+                }
+                if(dirty){deadline=std::min(deadline,last+1./targetHz());dirty=false;probeAt=-1;}
                 if(t>=deadline){
                     POINT p=pet.last;GetCursorPos(&p);
                     if(benchmark){
@@ -1169,7 +1457,10 @@ struct App {
                         if(u>=10){
                             std::ofstream out("benchmark.txt");
                             out<<"seconds "<<u<<" frames "<<total<<" fps "<<total/u
-                               <<" minimum_interval_ms "<<shortest*1000<<" target_hz "<<peakHz<<"\n";
+                               <<" minimum_interval_ms "<<shortest*1000<<" target_hz "<<peakHz
+                               <<" active_p95_ms "<<timing.p95()*1000
+                               <<" active_maximum_ms "<<timing.longest()*1000
+                               <<" active_samples "<<timing.activeGaps.size()<<"\n";
                             check(total>0 && shortest+1e-9>=1./peakHz);break;
                         }
                         p={LONG(700+350*sin(u*4)),LONG(600+210*sin(u*6))};
@@ -1193,29 +1484,37 @@ struct App {
                             if(held && !pet.holdsPosition(t) && std::hypot(p.x-down.x,p.y-down.y)>=3)pet.drag=true;
                         }
                         double dt=std::clamp(t-last,.001,.1);
-                        double period=pet.render(p,t,dt,highPerformance);
-                        if(!benchmark)laser.set(pet.drag?2:1);
-                        bool startupRefreshed=true;
-                        if(!benchmark && total==0){
-                            startupRefreshed=refreshStartupShortcut(startupShortcut(),update::executablePath());
+                        if(restoreOverlay){
+                            repairOverlay();
+                            previousWasActive=false;
                         }
+                        double period=pet.render(p,t,dt,highPerformance);
+                        if(!benchmark)laser.set(pet.drag?2:1,restoreOverlay);
+                        restoreOverlay=false;
                         if(ready){
+                            if(!completeInstallation(installStorage,installation::shortcutPath(),update::executablePath(),
+                                                     previous,enableStartupOnReady,rememberOnReady)){failed=true;break;}
                             SetEvent(ready);
                             ready=nullptr;
-                        }
-                        if(!startupRefreshed){
-                            MessageBoxW(control,L"猫猫光标已启动，但无法刷新开机自启动。请在托盘菜单里关闭后再开启该选项。",
-                                L"猫猫光标",MB_OK|MB_ICONWARNING);
                         }
                         if(helper){
                             update::cleanHelper(helper);
                             helper=nullptr;
                         }
-                        if(total)shortest=std::min(shortest,t-last);
+                        if(total){
+                            shortest=std::min(shortest,t-last);
+                            timing.add(t-last,previousWasActive);
+                        }
+                        previousWasActive=period<=interval+1e-6;
                         ++total;++frames;last=t;deadline=t+std::max(interval,period);
+                        probeAt=!benchmark && period>restingCursorProbeSeconds?t+restingCursorProbeSeconds:-1;
                         if(!benchmark&&t-report>=2){
                             fps=frames/(t-report);frames=0;report=t;
-                            swprintf_s(tray.szTip,L"猫猫光标 · %.1f FPS",fps);
+                            if(probeAt>=0)wcscpy_s(tray.szTip,L"猫猫光标 · 休息中");
+                            else if(!timing.activeGaps.empty())swprintf_s(tray.szTip,
+                                L"猫猫光标 · %.1f FPS · 最长帧间隔 %.1f ms",fps,timing.longest()*1000);
+                            else swprintf_s(tray.szTip,L"猫猫光标 · %.1f FPS",fps);
+                            timing.activeGaps.clear();
                             Shell_NotifyIcon(NIM_MODIFY,&tray);
                         }
                     }
@@ -1227,8 +1526,12 @@ struct App {
                     check(SetWaitableTimer(timer,&due,0,nullptr,nullptr,FALSE)!=FALSE);
                     armed=deadline;
                 }
-            }else armed=-1;
-            DWORD result=MsgWaitForMultipleObjectsEx(count,waits,INFINITE,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
+            }else{
+                armed=probeAt=-1;
+                previousWasActive=false;
+            }
+            const DWORD timeout=probeAt>=0?DWORD(std::max(0.,std::ceil((probeAt-now())*1000))):INFINITE;
+            DWORD result=MsgWaitForMultipleObjectsEx(count,waits,timeout,QS_ALLINPUT,MWMO_INPUTAVAILABLE);
             if(result==WAIT_OBJECT_0)armed=-1;
             check(result!=WAIT_FAILED && (benchmark || result!=WAIT_OBJECT_0+1));
         }
@@ -1236,32 +1539,171 @@ struct App {
     }
 };
 
+struct RunningCopy {
+    HWND window=nullptr;
+    DWORD pid=0;
+    std::wstring path;
+};
+
+BOOL CALLBACK findRunningCopy(HWND window,LPARAM value){
+    wchar_t name[64]{};
+    if(!GetClassNameW(window,name,64) || wcscmp(name,L"CatCursor.Native"))return TRUE;
+    DWORD pid=0;
+    GetWindowThreadProcessId(window,&pid);
+    if(!pid || pid==GetCurrentProcessId())return TRUE;
+    update::Handle process(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION,FALSE,pid));
+    wchar_t path[32768]{};
+    DWORD size=32768;
+    if(!process || !QueryFullProcessImageNameW(process.get(),0,path,&size) ||
+       !update::installedProduct(path).recognized)return TRUE;
+    *reinterpret_cast<RunningCopy*>(value)={window,pid,path};
+    return FALSE;
+}
+
+bool closeRunningCopy(const RunningCopy& running){
+    if(!running.window)return true;
+    update::Handle process(OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION,FALSE,running.pid));
+    if(!process)return !IsWindow(running.window);
+    if(WaitForSingleObject(process.get(),0)==WAIT_OBJECT_0)return true;
+    DWORD pid=0;
+    GetWindowThreadProcessId(running.window,&pid);
+    wchar_t path[32768]{};
+    DWORD size=32768;
+    if(pid!=running.pid || !QueryFullProcessImageNameW(process.get(),0,path,&size) ||
+       !installation::samePath(path,running.path))return false;
+    return PostMessageW(running.window,WM_CLOSE,0,0) && WaitForSingleObject(process.get(),5000)==WAIT_OBJECT_0;
+}
+
+std::wstring findUpgradeTarget(const std::wstring& exe,const installation::Storage& dirs,
+                               const std::wstring& shortcut,const std::wstring& running){
+    const auto incoming=update::installedProduct(exe);
+    if(!incoming.recognized)return {};
+    const std::wstring candidates[]={installation::remembered(dirs),installation::shortcutTarget(shortcut),
+        installation::installedIn(installation::folderOf(exe)),running};
+    for(const auto& candidate:candidates){
+        if(candidate.empty())continue;
+        if(installation::samePath(candidate,exe))return {};
+        if(!installation::eligible(candidate))continue;
+        const auto installed=update::installedProduct(candidate);
+        if(incoming.version>installed.version ||
+           (incoming.version==installed.version && incoming.edition!=installed.edition))return candidate;
+        return {};
+    }
+    return {};
+}
+
+INT_PTR CALLBACK portableUpdateProc(HWND window,UINT message,WPARAM wp,LPARAM lp){
+    if(message==WM_INITDIALOG){
+        SetDlgItemTextW(window,IDC_PORTABLE_DETAILS,reinterpret_cast<const wchar_t*>(lp));
+        return TRUE;
+    }
+    if(message==WM_CLOSE){EndDialog(window,IDCANCEL);return TRUE;}
+    if(message==WM_COMMAND){
+        const auto id=LOWORD(wp);
+        if(id==IDYES || id==IDNO || id==IDCANCEL){EndDialog(window,id);return TRUE;}
+    }
+    return FALSE;
+}
+
+struct UpdateLaunch {
+    HANDLE ready=nullptr,helper=nullptr;
+    std::wstring previous;
+    bool enableStartup=false,remember=false,internal=false;
+};
+
+UpdateLaunch updateLaunchArguments(){
+    UpdateLaunch result;
+    int count=0;
+    auto args=CommandLineToArgvW(GetCommandLineW(),&count);
+    if(!args)return result;
+    if(count>=4 && (!wcscmp(args[1],L"--update-ready") || !wcscmp(args[1],update::renamedReadyFlag))){
+        result.internal=true;
+        result.ready=update::parseHandle(args[2]);result.helper=update::parseHandle(args[3]);
+        if(!wcscmp(args[1],update::renamedReadyFlag)){
+            result.previous=installation::join(installation::folderOf(update::executablePath()),L"CatCursor.exe");
+        }
+        for(int i=4;i<count;++i){
+            if(!wcscmp(args[i],L"--previous") && i+1<count)result.previous=args[++i];
+            else if(!wcscmp(args[i],update::startupFlag))result.enableStartup=true;
+            else if(!wcscmp(args[i],update::rememberFlag))result.remember=true;
+        }
+    }else if(count==3 && !wcscmp(args[1],L"--update-cleanup")){
+        result.internal=true;
+        result.helper=update::parseHandle(args[2]);
+    }
+    LocalFree(args);
+    return result;
+}
+
 int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(!wcsncmp(args,L"--guard ",8))return guardMain(args);
     if(!wcscmp(args,L"--restore"))return restoreScheme()?0:1;
-    wchar_t readyText[32]{},helperText[32]{};
-    const bool updated=swscanf_s(args,L"--update-ready %31ls %31ls",readyText,32u,helperText,32u)==2;
-    const bool cleanup=!updated && swscanf_s(args,L"--update-cleanup %31ls",helperText,32u)==1;
-    update::Handle ready(updated?update::parseHandle(readyText):nullptr);
-    update::Handle helper(updated||cleanup?update::parseHandle(helperText):nullptr);
+    const auto launch=updateLaunchArguments();
+    update::Handle ready(launch.ready),helper(launch.helper);
     if(ready)SetHandleInformation(ready.get(),HANDLE_FLAG_INHERIT,0);
     if(helper)SetHandleInformation(helper.get(),HANDLE_FLAG_INHERIT,0);
     int benchmarkHz=!wcscmp(args,L"--benchmark 120")?maxRefreshHz:
                     !wcscmp(args,L"--benchmark 60")?defaultRefreshHz:0;
     bool benchmark=benchmarkHz || !wcscmp(args,L"--benchmark");
-    HANDLE single=CreateMutex(nullptr,FALSE,benchmark?L"Local\\CatCursor.Windows.Benchmark":L"Local\\CatCursor.Windows");
-    if(!single)return 2;
-    if(GetLastError()==ERROR_ALREADY_EXISTS){CloseHandle(single);return 2;}
-    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED))){CloseHandle(single);return 1;}
+    if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
     int code=0;
     try{
-        App app;
-        app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
-        app.init(instance);
-        app.run(ready && helper?ready.get():nullptr,helper.get());
+        code=[&]{
+            std::wstring target;
+            std::wstring pending,restartPath;
+            bool replace=false;
+            const auto exe=update::executablePath();
+            if(!benchmark && !launch.internal){
+                RunningCopy running;
+                EnumWindows(findRunningCopy,reinterpret_cast<LPARAM>(&running));
+                target=findUpgradeTarget(exe,installation::storage(),installation::shortcutPath(),running.path);
+                if(!target.empty()){
+                    const auto before=update::installedProduct(target),after=update::installedProduct(exe);
+                    auto details=L"已找到安装在以下位置的猫猫光标：\r\n"+target+L"\r\n"+
+                        update::versionText(before.version)+L" → "+update::versionText(after.version);
+                    if(before.edition!=after.edition)details+=L"。这会切换精简版和完整版。";
+                    const auto answer=DialogBoxParamW(instance,MAKEINTRESOURCEW(IDD_PORTABLE_UPDATE),nullptr,
+                        portableUpdateProc,reinterpret_cast<LPARAM>(details.c_str()));
+                    if(answer!=IDYES && answer!=IDNO)return 0;
+                    replace=answer==IDYES;
+                    if(replace){
+                        pending=update::stagePath(target);
+                        if(!CopyFileW(exe.c_str(),pending.c_str(),TRUE)){
+                            MessageBoxW(nullptr,L"无法复制新版，请检查安装目录的写入权限。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                            return 1;
+                        }
+                    }
+                    if(!closeRunningCopy(running)){
+                        if(!pending.empty())DeleteFileW(pending.c_str());
+                        MessageBoxW(nullptr,L"无法关闭正在运行的旧版，请从托盘退出后重试。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                        return 2;
+                    }
+                    restartPath=running.path;
+                }
+            }
+            update::Handle single(CreateMutexW(nullptr,FALSE,benchmark?L"Local\\CatCursor.Windows.Benchmark":L"Local\\CatCursor.Windows"));
+            if(!single || GetLastError()==ERROR_ALREADY_EXISTS){
+                if(!pending.empty())DeleteFileW(pending.c_str());
+                return 2;
+            }
+            if(replace){
+                const bool rename=&update::currentSource==&update::meowseSource && !update::meowseInstallPath(target).empty();
+                if(update::launchInstaller(target,pending,nullptr,{true,false,rename,false,true}))return 0;
+                DeleteFileW(pending.c_str());
+                single.reset();
+                if(!restartPath.empty())ShellExecuteW(nullptr,L"open",restartPath.c_str(),nullptr,nullptr,SW_SHOWNORMAL);
+                MessageBoxW(nullptr,L"无法开始更新，请检查安装目录的写入权限。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                return 1;
+            }
+            App app;
+            app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
+            app.init(instance);
+            app.run(ready && helper?ready.get():nullptr,helper.get(),launch.previous,launch.enableStartup,launch.remember);
+            return 0;
+        }();
     }catch(...){
         code=1;
         if(!*args)MessageBox(nullptr,L"猫猫光标运行失败，已尝试恢复系统指针。",L"猫猫光标",MB_ICONERROR);
     }
-    CoUninitialize();CloseHandle(single);return code;
+    CoUninitialize();return code;
 }

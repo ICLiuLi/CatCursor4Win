@@ -1,5 +1,6 @@
 #pragma once
 #include "update_release_pages.h"
+#include "installation.h"
 #include <commctrl.h>
 #include <thread>
 
@@ -15,14 +16,17 @@ class Dialog {
     State state=State::checking;
     bool success=false;
     Edition target=installedEdition;
+    const ReleaseSource* displayedSource=&currentSource;
     Version current{};
     std::vector<Release> found;
-    std::wstring summary,exe,stage,installer;
+    std::wstring summary,exe,destination,stage;
+    bool savePortable=false;
+    InstallOptions options;
 
     bool switchingEdition() const {return target!=installedEdition;}
 
     void setMessage(const wchar_t* message){
-        std::wstring content=L"https://github.com/ICLiuLi/CatCursor4Win\r\n\r\n\r\n";
+        std::wstring content=std::wstring(displayedSource->projectUrl)+L"\r\n\r\n\r\n";
         content+=message;
         SetWindowTextW(text,content.c_str());
         SendMessageW(text,EM_SETSEL,0,0);
@@ -65,6 +69,9 @@ class Dialog {
                 }else{
                     summary=L"当前版本 "+versionText(current)+
                             L"\r\n最新版本 "+versionText(found.front().version);
+                    if(&currentSource==&legacySource && found.front().source==&meowseSource){
+                        summary+=L"\r\n此更新来自 Meowse 的新仓库，下载后会保留设置并自动重启。";
+                    }
                     for(const auto& release:found){
                         if(release.version<=current)break;
                         appendNotes(release);
@@ -76,20 +83,42 @@ class Dialog {
         });
     }
     void startDownload(){
+        const auto release=found.front();
+        options={};
+        destination=exe;
+        if(savePortable){
+            const auto folder=installation::chooseDirectory(window,L"选择新版的保存位置",
+                installation::folderOf(installation::remembered(installation::storage())));
+            if(folder.empty())return;
+            destination=installation::join(folder,wide(std::string(release.source->executable)));
+            options.local=true;
+            options.create=!installation::exists(destination);
+            if(!options.create){
+                const auto existing=installedProduct(destination);
+                if(!existing.recognized || existing.version>release.version){
+                    MessageBoxW(window,L"这个文件夹已有同名文件，请选择其他位置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                    return;
+                }
+                auto message=std::wstring(L"要替换这个文件吗？\r\n")+destination;
+                if(existing.edition!=target)message+=L"\r\n这会切换精简版和完整版。";
+                if(MessageBoxW(window,message.c_str(),L"保存新版",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
+            }
+        }else{
+            options.rename=release.source==&meowseSource && !meowseInstallPath(exe).empty();
+        }
         configure(State::downloading,L"正在下载并校验发布包，完成后将自动重启。",nullptr,L"取消");
         percent=0;
         SetTimer(window,1,100,nullptr);
         worker=std::thread([this,dialog=window]{
             try{
-                const auto destination=exe+L".update-"+std::to_wstring(GetCurrentProcessId())+L"-"+
-                    std::to_wstring(GetTickCount64())+L".exe";
+                const auto pending=stagePath(destination);
                 auto release=found.front();
                 require(!release.path.empty());
                 if(!validDigest(release.digest))release.digest=webPackageDigest(release);
                 require(!cancelled);
                 Download request(github,wide(release.path),false);
                 if(!release.bytes)release.bytes=request.packageLength();
-                unpack(request,release,destination,stage,cancelled,percent);
+                unpack(request,release,pending,stage,cancelled,percent);
                 Edition downloaded{};
                 require(fileVersion(stage,&downloaded)==release.version && downloaded==target);
                 success=true;
@@ -107,6 +136,7 @@ class Dialog {
             return;
         }
         if(state==State::checking){
+            if(success && !found.empty())displayedSource=found.front().source;
             if(!success)configure(State::networkError,L"网络异常");
             else if(switchingEdition()){
                 if(found.empty())configure(State::latest,summary.c_str(),nullptr,L"确定");
@@ -116,7 +146,7 @@ class Dialog {
                 const bool canReinstall=!found.empty() && !found.front().path.empty();
                 configure(State::latest,summary.c_str(),canReinstall?L"重新下载":nullptr,L"确定");
             }
-            else configure(State::available,summary.c_str(),L"下载");
+            else configure(State::available,summary.c_str(),savePortable?L"选择保存位置":L"下载");
         }else if(state==State::downloading){
             if(!success)configure(State::downloadError,L"下载或校验失败，请稍后重试。");
             else{
@@ -179,7 +209,6 @@ public:
         if(worker.joinable())worker.join();
         if(window)DestroyWindow(window);
         if(!stage.empty())DeleteFileW(stage.c_str());
-        if(!installer.empty())DeleteFileW(installer.c_str());
     }
 
     void show(HWND parent,Edition edition=installedEdition){
@@ -187,9 +216,11 @@ public:
         owner=parent;
         target=edition;
         exe=executablePath();
+        savePortable=installation::temporary(exe);
         cancelled=false;success=false;
         if(!stage.empty())DeleteFileW(stage.c_str());
         stage.clear();found.clear();summary.clear();
+        displayedSource=&currentSource;
         INITCOMMONCONTROLSEX controls{sizeof(controls),ICC_PROGRESS_CLASS};
         InitCommonControlsEx(&controls);
         HINSTANCE instance=GetModuleHandleW(nullptr);
@@ -227,42 +258,12 @@ public:
     bool translate(MSG& message){return window && IsDialogMessageW(window,&message);}
 
     bool install(HANDLE guard){
-        try{
-            require(state==State::installing && guard);
-            const HRSRC resource=FindResourceW(nullptr,MAKEINTRESOURCEW(105),RT_RCDATA);
-            require(resource!=nullptr);
-            const DWORD bytes=SizeofResource(nullptr,resource);
-            const void* data=LockResource(LoadResource(nullptr,resource));
-            require(data && bytes);
-            wchar_t temp[MAX_PATH]{};
-            DWORD size=GetTempPathW(MAX_PATH,temp);
-            require(size && size<MAX_PATH);
-            const auto destination=std::wstring(temp)+L"CatCursor-update-"+std::to_wstring(GetCurrentProcessId())+
-                L"-"+std::to_wstring(GetTickCount64())+L".exe";
-            {
-                Handle file(CreateFileW(destination.c_str(),GENERIC_WRITE,0,nullptr,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,nullptr));
-                require(bool(file));
-                installer=destination;
-                writeAll(file.get(),static_cast<const unsigned char*>(data),bytes);
-            }
-            auto duplicate=[](HANDLE handle,DWORD access){
-                HANDLE inherited=nullptr;
-                require(DuplicateHandle(GetCurrentProcess(),handle,GetCurrentProcess(),&inherited,access,TRUE,0)!=FALSE);
-                return inherited;
-            };
-            Handle mainProcess(duplicate(GetCurrentProcess(),SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION)),
-                   guardProcess(duplicate(guard,SYNCHRONIZE));
-            HANDLE handles[]={mainProcess.get(),guardProcess.get()};
-            PROCESS_INFORMATION child{};
-            const auto args=L" "+quote(exe)+L" "+quote(stage)+L" "+handleText(handles[0])+L" "+handleText(handles[1]);
-            require(launchWithHandles(installer,args,handles,2,child));
-            CloseHandle(child.hThread);CloseHandle(child.hProcess);
-            stage.clear();installer.clear();
+        if(state==State::installing && guard && launchInstaller(destination,stage,guard,options)){
+            stage.clear();
             return true;
-        }catch(...){
-            configure(State::downloadError,L"无法启动更新程序，当前版本仍可继续使用。");
-            return false;
         }
+        configure(State::downloadError,L"无法启动更新程序，当前版本仍可继续使用。");
+        return false;
     }
 };
 }

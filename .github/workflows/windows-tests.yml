@@ -1,0 +1,54 @@
+name: Windows tests
+
+on:
+  push:
+    paths:
+      - "Windows/**"
+      - "Resources/**"
+      - "Assets/MeowseIcon.ico"
+      - ".github/workflows/windows-tests.yml"
+  pull_request:
+    paths:
+      - "Windows/**"
+      - "Resources/**"
+      - "Assets/MeowseIcon.ico"
+      - ".github/workflows/windows-tests.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: Windows/native/package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build and test both Windows packages
+        shell: pwsh
+        run: .\Windows\tests\run.ps1
+      - name: Show the performance report
+        shell: pwsh
+        run: |
+          $source = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/raw/$env:GITHUB_SHA"
+          $report = Get-Content dist/test-results/performance.md -Raw -Encoding utf8
+          $report.Replace('performance-colors/', "$source/Windows/tests/performance-colors/").Replace('(../../Windows/', "($source/Windows/") |
+            Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
+      - name: Keep the performance measurements
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-performance
+          path: |
+            dist/test-results/performance.md
+            dist/test-results/performance.json
+            dist/test-results/performance-colors/
+          if-no-files-found: ignore

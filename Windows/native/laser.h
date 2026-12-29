@@ -56,8 +56,8 @@ struct Laser {
         CloseHandle(parent);check(ok!=FALSE);
         CloseHandle(pi.hThread);guard=pi.hProcess;
     }
-    void set(int target){
-        if(mode==target)return;
+    void set(int target,bool force=false){
+        if(mode==target && !force)return;
         if(!target){
             if(restoreScheme()){ResetEvent(active);mode=0;}
             return;
