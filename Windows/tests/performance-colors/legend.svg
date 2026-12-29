@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="367" height="24" viewBox="0 0 367 24">
+  <rect width="367" height="24" rx="4" fill="#f6f8fa"/>
+  <g font-family="Microsoft YaHei, PingFang SC, Noto Sans CJK SC, sans-serif" font-size="11" fill="#57606a">
+    <rect x="6" y="7" width="10" height="10" rx="3" fill="#138343"/><text x="21" y="16">明显改善</text>
+    <rect x="89" y="7" width="10" height="10" rx="3" fill="#70C77F"/><text x="104" y="16">改善</text>
+    <rect x="151" y="7" width="10" height="10" rx="3" fill="#E7B62F"/><text x="166" y="16">常规波动</text>
+    <rect x="235" y="7" width="10" height="10" rx="3" fill="#EE8379"/><text x="250" y="16">退步</text>
+    <rect x="297" y="7" width="10" height="10" rx="3" fill="#BE2833"/><text x="312" y="16">明显退步</text>
+  </g>
+</svg>

@@ -11,7 +11,7 @@
 
 每格从左到右为上一版、本次和变化量。差值按原始精度计算，表中保留一位小数。CPU 变化以百分点计。`—` 表示该次测试无此数据。
 
-<sub><img src="Windows/tests/performance-colors/improved-strong.svg" width="10" height="10" alt="">&nbsp;明显改善&emsp;&emsp;<img src="Windows/tests/performance-colors/improved.svg" width="10" height="10" alt="">&nbsp;改善&emsp;&emsp;<img src="Windows/tests/performance-colors/normal.svg" width="10" height="10" alt="">&nbsp;常规波动&emsp;&emsp;<img src="Windows/tests/performance-colors/regressed.svg" width="10" height="10" alt="">&nbsp;退步&emsp;&emsp;<img src="Windows/tests/performance-colors/regressed-strong.svg" width="10" height="10" alt="">&nbsp;明显退步</sub>
+![图例：明显改善、改善、常规波动、退步、明显退步](Windows/tests/performance-colors/legend.svg)
 
 | 包型 | 档位 | 平均 FPS | P95 帧间隔（ms） | 最长帧间隔（ms） | CPU（%） | 私有内存（MiB） | 工作集（MiB） | EXE（MiB） |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |

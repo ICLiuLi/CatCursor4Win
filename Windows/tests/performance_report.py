@@ -156,9 +156,8 @@ def render(latest, history, *, colors="Windows/tests/performance-colors",
         lines += ["每格从左到右为上一版、本次和变化量。差值按原始精度计算，表中保留一位小数。"
                   "CPU 变化以百分点计。`—` 表示该次测试无此数据。", ""]
     if comparable:
-        legend = [f'<img src="{colors}/{filename}.svg" width="10" height="10" alt="">&nbsp;{label}'
-                  for filename, label in COLORS.values()]
-        lines += ["<sub>" + "&emsp;&emsp;".join(legend) + "</sub>", ""]
+        labels = "、".join(label for _, label in COLORS.values())
+        lines += [f"![图例：{labels}]({colors}/legend.svg)", ""]
     lines += table + ["", "## 测试口径", "",
                       "每档模拟约 10 秒的移动、拖动和翻滚。CPU 以一个逻辑核心为 100%，内存为峰值。"
                       "P95 表示 95% 的活跃帧间隔在此值以内，休息时的刷新行为由回归测试覆盖。", "",

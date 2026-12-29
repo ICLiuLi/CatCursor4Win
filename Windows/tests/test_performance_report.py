@@ -39,9 +39,7 @@ class PerformanceReportTests(unittest.TestCase):
         self.assertNotIn("v1.3.0", report)
         self.assertIn("| 精简版 | 60 FPS | 59.0 → 61.0<br>![明显改善]", report)
         self.assertIn(" +2.0 | — → 16.9 | — → 17.9 |", report)
-        legend = next(line for line in report.splitlines() if line.startswith("<sub>"))
-        self.assertEqual(legend.count("&nbsp;"), 5)
-        self.assertEqual(legend.count("&emsp;&emsp;"), 4)
+        self.assertIn("![图例：明显改善、改善、常规波动、退步、明显退步](Windows/tests/performance-colors/legend.svg)", report)
 
     def test_grade_uses_direction_and_tolerance(self):
         fps, p95 = METRICS[:2]

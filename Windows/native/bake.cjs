@@ -4,6 +4,8 @@ const {createCanvas} = require('@napi-rs/canvas');
 const fs = require('node:fs');
 const path = require('node:path');
 const {createHash} = require('node:crypto');
+const {pipeline} = require('node:stream/promises');
+const {setImmediate: yieldToNode} = require('node:timers/promises');
 require('../../Resources/cat.js');
 require('./cat_models.cjs');
 const silverRest=require('./silver_rest.cjs');
@@ -13,9 +15,11 @@ const [out, edition='base'] = process.argv.slice(2);
 if(!out || !['base','full'].includes(edition))throw Error('Usage: node bake.cjs <directory> [base|full]');
 const coats=edition==='full'?['black','orange','silver','devon','longhair']:['black','orange'];
 fs.mkdirSync(out,{recursive:true});
-const table = [], frames = [], header = [];
+const table = [], header = [];
 const pngOffsets = new Map();
-let pngBytes=0;
+let pngBytes=0, pngFile;
+let framesSinceYield=0;
+const framesPerBatch=32;
 const scale=2, origin=420, canvasSize=origin*2, tau=2*Math.PI;
 const canvas = createCanvas(canvasSize,canvasSize), ctx=canvas.getContext('2d');
 const small = createCanvas(1,1);
@@ -53,13 +57,20 @@ function capture(draw, bounds) {
         offset=pngBytes;
         pngOffsets.set(key,offset);
         pngBytes+=png.length;
-        frames.push(png);
+        fs.writeFileSync(pngFile,png);
     }
     table.push([x0-origin,y0-origin,w,h,offset,png.length]);
 }
-function clip(name,dirs,count,draw) {
+async function clip(name,dirs,count,draw) {
     header.push('constexpr Clip '+name+'{'+[table.length,dirs,count].join(',')+'};');
-    for(let d=0;d<dirs;d++)for(let f=0;f<count;f++)draw(tau*d/dirs,f,count);
+    for(let d=0;d<dirs;d++)for(let f=0;f<count;f++){
+        draw(tau*d/dirs,f,count);
+        // Give Node time to release native pixel buffers between batches.
+        if(++framesSinceYield>=framesPerBatch){
+            framesSinceYield=0;
+            await yieldToNode();
+        }
+    }
 }
 const ease=t=>t*t*(3-2*t);
 const drawQuestion=(g,model,t)=>{
@@ -92,7 +103,7 @@ function tiltSeatedHead(pose,sway) {
     pose.head.yaw+=.11*sway;
     pose.head.pitch-=.04*Math.abs(sway);
 }
-for(const coat of coats) {
+async function bakeCoat(coat) {
     if(coat==='orange')header.push('constexpr int coatOffset = '+table.length+';');
     if(coat!=='orange' && coat!=='black')header.push('constexpr int '+coat+'Offset = '+table.length+';');
     for(const [key,dirs,count] of [
@@ -101,7 +112,7 @@ for(const coat of coats) {
         ['roll',8,26],['spinFall',8,64]
     ]) {
         const c=CatClips.clips[key];
-        clip(coat+'_'+key,dirs,count,(angle,f,n)=>{
+        await clip(coat+'_'+key,dirs,count,(angle,f,n)=>{
             const yaw=dirs===1? -Math.PI/4 : angle;
             const t=f/(c.loop?n:Math.max(1,n-1));
             const pose=key==='stretch'?CatClips.stretchAt(t,24):c.pose(t,yaw);
@@ -141,7 +152,7 @@ for(const coat of coats) {
         g.stroke();g.restore();
     };
 
-    clip(coat+'_idle',16,37,(yaw,f,n)=>{
+    await clip(coat+'_idle',16,37,(yaw,f,n)=>{
         const pose=CatPose.make(standing);
         // The middle frame matches the last step. Ease at both reversals.
         const sway=-Math.cos(Math.PI*f/(n-1));
@@ -150,7 +161,7 @@ for(const coat of coats) {
         drawPose(pose,yaw);
     });
     for(const [name, stride] of [['slowWalk',.55], ['lastStep',.22]]) {
-        clip(coat+'_'+name,16,16,(yaw,f,n)=>{
+        await clip(coat+'_'+name,16,16,(yaw,f,n)=>{
             const pose=CatPose.lerp(standing,walk.pose(f/n,yaw),stride);
             if(name==='lastStep')Object.assign(pose.tail,standing.tail);
             drawPose(pose,yaw);
@@ -160,7 +171,7 @@ for(const coat of coats) {
         ['pushLastStep',walk,.22,12],['pushSlowWalk',walk,.55,16],
         ['pushWalk',walk,1,20],['pushRun',run,1,20]
     ]) {
-        clip(coat+'_'+name,16,count,(yaw,f,n)=>{
+        await clip(coat+'_'+name,16,count,(yaw,f,n)=>{
             const phase=f/n;
             const pose=CatClips.stretchAt(phase,24);
             const step=gait.pose(phase,yaw);
@@ -175,9 +186,9 @@ for(const coat of coats) {
         });
     }
     if(coat==='silver'||breedRest[coat]){
-        const bakeRest=(name,source,from=0,to=1,seconds=source.duration)=>{
+        const bakeRest=async (name,source,from=0,to=1,seconds=source.duration)=>{
             const count=seconds ? Math.max(2,Math.round(seconds*(source.loop?10:30))+(source.loop?0:1)) : 1;
-            clip(coat+'_'+name,1,count,(_,f,n)=>{
+            await clip(coat+'_'+name,1,count,(_,f,n)=>{
                 const t=count===1?0:from+(to-from)*f/(source.loop?n:n-1);
                 const adjust=source.adjustTail ? source.adjustTail(t,restYaw) :
                     name==='sitDown'?(tail,radius)=>silverRest.restTail(tail,radius,undefined,ease(t)):silverRest.restTail;
@@ -199,7 +210,7 @@ for(const coat of coats) {
         const breed=breedRest[coat];
         const seatedSource=(breed||silverRest).sit;
         // Keep the first and last frame identical to the existing seated pose.
-        clip(coat+'_sit',1,85,(_,f,n)=>{
+        await clip(coat+'_sit',1,85,(_,f,n)=>{
             const t=f/(n-1);
             const pose=seatedSource.pose(t,restYaw);
             tiltSeatedHead(pose,sitSway(t));
@@ -210,24 +221,24 @@ for(const coat of coats) {
             });
         });
         const {frontSeconds,slowFrontSeconds,holdSeconds,rearHoldStart}=silverRest.wakeTiming;
-        const bakeWake=(suffix,fast,slow)=>{
-            bakeRest('wake'+suffix,fast,0,frontSeconds/fast.duration,frontSeconds);
+        const bakeWake=async (suffix,fast,slow)=>{
+            await bakeRest('wake'+suffix,fast,0,frontSeconds/fast.duration,frontSeconds);
             const fastAfter=fast.duration-frontSeconds-holdSeconds;
             const slowAfter=slow.duration-slowFrontSeconds-holdSeconds;
-            bakeRest('recover'+suffix,fast,1-fastAfter/fast.duration,1,fastAfter);
+            await bakeRest('recover'+suffix,fast,1-fastAfter/fast.duration,1,fastAfter);
             const rearFrom=1-slowAfter/slow.duration;
             const rearPeak=rearFrom+rearHoldStart/slow.duration;
             const rearRelease=rearPeak+holdSeconds/slow.duration;
-            bakeRest('stretchRear'+suffix,slow,rearFrom,rearPeak,rearHoldStart);
-            bakeRest('rearRecover'+suffix,slow,rearRelease,1,slowAfter-rearHoldStart-holdSeconds);
+            await bakeRest('stretchRear'+suffix,slow,rearFrom,rearPeak,rearHoldStart);
+            await bakeRest('rearRecover'+suffix,slow,rearRelease,1,slowAfter-rearHoldStart-holdSeconds);
         };
         if(breed){
             const restFirst=table.length;
             for(const name of ['sitDown','lieDown','prone','lookLeft','lookRight','doze','followFromSit','followFromProne']){
-                bakeRest(name,breed[name]);
+                await bakeRest(name,breed[name]);
             }
             if(breed.jumpAfterWake){
-                bakeRest('jumpAfterWake',breed.jumpAfterWake);
+                await bakeRest('jumpAfterWake',breed.jumpAfterWake);
                 const exit=CatRig.project({...breed.boardExit,y:0});
                 header.push('constexpr double devon_boardExitX = '+exit.x+';');
                 header.push('constexpr double devon_boardExitY = '+exit.y+';');
@@ -235,10 +246,10 @@ for(const coat of coats) {
             }
             const onRestSurface=breed.perched??(source=>source);
             for(const [i,state] of breed.cycle.entries()){
-                bakeRest('sleep'+i,onRestSurface(state.sleep));
-                bakeRest('turn'+i,onRestSurface(state.turn));
+                await bakeRest('sleep'+i,onRestSurface(state.sleep));
+                await bakeRest('turn'+i,onRestSurface(state.turn));
                 const board=breed.perched?{board:()=>1}:{};
-                bakeWake(i,onRestSurface({...silverRest.wakeClip(state.base,state.phase,false,coat),...board}),
+                await bakeWake(i,onRestSurface({...silverRest.wakeClip(state.base,state.phase,false,coat),...board}),
                     onRestSurface({...silverRest.wakeClip(state.base,state.phase,true,coat),...board}));
             }
             if(breed.perched){
@@ -248,26 +259,26 @@ for(const coat of coats) {
                 header.push('constexpr double devon_boardTop = '+(-top+2)+';');
                 header.push('constexpr double devon_boardRight = '+(right+2)+';');
             }
-            continue;
+            return;
         }
         for(const name of ['sitDown','lieDown','prone','lowerChin','chinDown','doze',
             'sleep','curlUp','curledSleep','rollOnBack','sleepOnBack','rollToProne',
-            'followFromSit','followFromProne','followFromChinDown'])bakeRest(name,silverRest[name]);
+            'followFromSit','followFromProne','followFromChinDown'])await bakeRest(name,silverRest[name]);
         header.push('constexpr double silver_slowFrontSeconds = '+slowFrontSeconds+';');
         header.push('constexpr double silver_frontHoldSeconds = '+holdSeconds+';');
         for(const suffix of ['Prone','Curl','Back']){
-            bakeWake(suffix,silverRest['wakeFrom'+suffix],silverRest['slowWakeFrom'+suffix]);
+            await bakeWake(suffix,silverRest['wakeFrom'+suffix],silverRest['slowWakeFrom'+suffix]);
         }
-        continue;
+        return;
     }
-    clip(coat+'_circle',1,96,(_,f,n)=>{
+    await clip(coat+'_circle',1,96,(_,f,n)=>{
         const t=f/(n-1);
         const path=ease(t);
         const yaw=restYaw+tau*path;
         const stride=ease(Math.min(1,t/.12,(1-t)/.12));
         drawPose(CatPose.lerp(standing,walk.pose((path*3)%1,yaw),stride),yaw);
     });
-    clip(coat+'_sitDown',1,16,(_,f,n)=>{
+    await clip(coat+'_sitDown',1,16,(_,f,n)=>{
         const t=f/(n-1);
         drawPose(CatPose.lerp(lieDown.pose(.28*t,restYaw),seated,ease(t)),restYaw);
     });
@@ -289,7 +300,7 @@ for(const coat of coats) {
             moveTailPoint(tail[i],tail[i-1],tail[i].y,headings[i-1]+amount*tip);
         }
     };
-    clip(coat+'_sit',1,85,(_,f,n)=>{
+    await clip(coat+'_sit',1,85,(_,f,n)=>{
         const t=f/(n-1);
         const sway=sitSway(t);
         const pose=CatPose.make(seated);
@@ -443,10 +454,14 @@ for(const coat of coats) {
             const [x0,y0,x1,y1]=measure();
             bedtimeBounds=[Math.min(bedtimeBounds[0],x0),Math.min(bedtimeBounds[1],y0),
                            Math.max(bedtimeBounds[2],x1),Math.max(bedtimeBounds[3],y1)];
+            if(++framesSinceYield>=framesPerBatch){
+                framesSinceYield=0;
+                await yieldToNode();
+            }
         }
     }
     for(const [name,count,poseAt,loop,foldAt,tailAt] of bedtimeClips){
-        clip(coat+'_'+name,1,count,(_,f,n)=>{
+        await clip(coat+'_'+name,1,count,(_,f,n)=>{
             const t=f/(loop?n:n-1);
             drawPose(poseAt(t),restYaw,bedtimeBounds,foldAt?foldAt(t):0,tailAt?.(t));
         });
@@ -465,7 +480,7 @@ for(const coat of coats) {
     frontStretch.legBL.z=-23;
     frontStretch.legBR.z=-22;
     for(const [name,initial] of [['wake',sleeping],['wakeFromBack',bellyUp]]){
-        clip(coat+'_'+name,1,76,(_,f,n)=>{
+        await clip(coat+'_'+name,1,76,(_,f,n)=>{
             const t=f/(n-1);
             let pose;
             if(t<.32){
@@ -486,7 +501,7 @@ for(const coat of coats) {
             drawPose(pose,restYaw,f===0?bedtimeBounds:undefined,0,adjustTail);
         });
     }
-    clip(coat+'_wakeRearStretch',1,48,(_,f,n)=>{
+    await clip(coat+'_wakeRearStretch',1,48,(_,f,n)=>{
         const t=f/(n-1);
         const pose=idle.pose(0);
         const reach=ease(Math.min(1,t/.42,(1-t)/.38));
@@ -505,26 +520,44 @@ for(const coat of coats) {
         drawPose(pose,restYaw);
     });
 }
-yarn.bounds(-500,1000,-500,500,1,true);
-const b=yarn.b;
-b.x=b.z=0;
-clip('ball',1,32,(_,f,n)=>{
-    yarn.carry(b.x+tau*b.r/n,0,1/60);
-    b.x=0;
-    b.tail.forEach((p,i)=>{p.x=i*3.4;p.z=7*Math.sin(i*.62+tau*f/n)});
-    capture(g=>yarn.draw(g));
-});
-const bytes=Buffer.alloc(table.length*24);
-table.forEach((row,i)=>{
-    row[4]+=bytes.length;
-    row.forEach((v,j)=>bytes.writeInt32LE(v,i*24+j*4));
-});
-const atlas=fs.openSync(path.join(out,'frames.bin'),'w');
-try {
-    fs.writeFileSync(atlas,bytes);
-    for(const png of frames)fs.writeFileSync(atlas,png);
-} finally {
-    fs.closeSync(atlas);
+async function bakeAtlas() {
+    const temp=fs.mkdtempSync(path.join(out,'.bake-'));
+    const pngPath=path.join(temp,'frames.pngs');
+    const atlas=path.join(temp,'frames.bin');
+    const clips=path.join(temp,'clips.h');
+    try {
+        pngFile=fs.openSync(pngPath,'w');
+        try {
+            for(const coat of coats)await bakeCoat(coat);
+            yarn.bounds(-500,1000,-500,500,1,true);
+            const b=yarn.b;
+            b.x=b.z=0;
+            await clip('ball',1,32,(_,f,n)=>{
+                yarn.carry(b.x+tau*b.r/n,0,1/60);
+                b.x=0;
+                b.tail.forEach((p,i)=>{p.x=i*3.4;p.z=7*Math.sin(i*.62+tau*f/n)});
+                capture(g=>yarn.draw(g));
+            });
+        } finally {
+            fs.closeSync(pngFile);
+        }
+        const bytes=Buffer.alloc(table.length*24);
+        table.forEach((row,i)=>{
+            row[4]+=bytes.length;
+            row.forEach((v,j)=>bytes.writeInt32LE(v,i*24+j*4));
+        });
+        fs.writeFileSync(atlas,bytes);
+        await pipeline(fs.createReadStream(pngPath),fs.createWriteStream(atlas,{flags:'a'}));
+        fs.writeFileSync(clips,header.join('\n'));
+        fs.renameSync(atlas,path.join(out,'frames.bin'));
+        fs.renameSync(clips,path.join(out,'clips.h'));
+        console.log(table.length,'frames,',pngOffsets.size,'unique PNGs,',bytes.length+pngBytes,'bytes');
+    } finally {
+        for(const file of [pngPath,atlas,clips])fs.rmSync(file,{force:true});
+        fs.rmdirSync(temp);
+    }
 }
-fs.writeFileSync(path.join(out,'clips.h'),header.join('\n'));
-console.log(table.length,'frames,',frames.length,'unique PNGs,',bytes.length+pngBytes,'bytes');
+bakeAtlas().catch(error=>{
+    console.error(error);
+    process.exitCode=1;
+});
