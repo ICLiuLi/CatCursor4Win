@@ -44,7 +44,18 @@ inline Storage storageFor(const std::wstring& root,bool meowse){
 }
 
 inline Storage storage(){
+#if defined(CATCURSOR_RENDER_WORKER) && !defined(CATCURSOR_NATIVE_FULL)
+#ifdef CATCURSOR_NATIVE_DEVON
+    const auto trial=join(localAppData(),L"CatCursor-Devon-Native-Trial");
+#elif defined(CATCURSOR_RENDER_LIVE)
+    const auto trial=join(localAppData(),L"CatCursor-Live2D-Trial");
+#else
+    const auto trial=join(localAppData(),L"CatCursor-Hybrid2D-Trial");
+#endif
+    return {trial,trial};
+#else
     return storageFor(localAppData(),&update::currentSource==&update::meowseSource);
+#endif
 }
 
 inline bool exists(const std::wstring& path){
@@ -113,7 +124,15 @@ inline bool temporary(const std::wstring& path){
 }
 
 inline std::wstring shortcutPath(){
+#if defined(CATCURSOR_RENDER_WORKER) && !defined(CATCURSOR_NATIVE_FULL)
+#ifdef CATCURSOR_RENDER_LIVE
+    return join(knownFolder(FOLDERID_Startup),L"CatCursor-Live2D-Trial.lnk");
+#else
+    return join(knownFolder(FOLDERID_Startup),L"CatCursor-Hybrid2D-Trial.lnk");
+#endif
+#else
     return join(knownFolder(FOLDERID_Startup),L"CatCursor.lnk");
+#endif
 }
 
 inline std::wstring shortcutTarget(const std::wstring& shortcut){

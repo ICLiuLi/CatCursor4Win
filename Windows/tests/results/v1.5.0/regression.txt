@@ -1,0 +1,26 @@
+
+Name                       Length
+----                       ------
+CatCursor.exe             4687360
+CatCursor-Windows-x64.zip 3363508
+Slider, persistence, rolling, dizziness, rest states and live/fading yarn opacity passed.
+PASS release metadata, repository selection and Windows package verification
+PASS release metadata, repository selection and Windows package verification
+PASS update dialog states, formatting, DPI and reopen
+PASS update dialog states, formatting, DPI and reopen
+PASS cache reload, corruption fallback, prompt variants, mode and FPS limits
+PASS install low 30, persist, switch FPS, reuse cache without startup
+PASS cache reload, corruption fallback, prompt variants, mode and FPS limits
+PASS install low 60, persist, switch FPS, reuse cache without startup
+Testing black
+Playback passed, 21 states
+Testing orange
+Playback passed, 21 states
+Testing silver
+Playback passed, 22 states
+Testing devon
+Playback passed, 23 states
+Testing longhair
+Playback passed, 22 states
+PASS 178 clips, 23939 frame IDs, yarn, scale, switching and cache tests
+ render_requests 25414 render_completed 25414 render_total_ms 27116.3 render_gpu_frames 0 render_native_frames 25414 render_worker_cpu_ms 0 render_worker_private_bytes 0 process_cpu_ms 34515.6 process_peak_working_bytes 39403520 process_private_bytes 12931072

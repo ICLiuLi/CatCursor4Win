@@ -7,7 +7,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
     int count=0;
     auto args=CommandLineToArgvW(GetCommandLineW(),&count);
     if(!args)return 1;
-    if(count<5 || count>10){LocalFree(args);return 1;}
+    if(count<5 || count>11){LocalFree(args);return 1;}
     InstallOptions options;
     for(int i=5;i<count;++i){
         const std::wstring_view arg=args[i];
@@ -15,9 +15,14 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
         else if(arg==localFlag)options.local=true;
         else if(arg==createFlag)options.create=true;
         else if(arg==startupFlag)options.enableStartup=true;
+        else if(arg==lowPowerFlag||arg==lowPower30Flag){
+            if(options.lowFps){LocalFree(args);return 1;}
+            options.lowFps=arg==lowPower30Flag?30:60;
+        }
         else if(arg==rememberFlag)options.remember=true;
         else{LocalFree(args);return 1;}
     }
+    if(options.lowFps&&(!options.local||!options.remember||options.enableStartup)){LocalFree(args);return 1;}
     if((options.create || options.enableStartup || options.remember) && !options.local){LocalFree(args);return 1;}
     const std::wstring target=args[1],stage=args[2];
     Handle parent(parseHandle(args[3])),guard(parseHandle(args[4]));
@@ -100,6 +105,7 @@ int WINAPI wWinMain(HINSTANCE,HINSTANCE,LPWSTR,int){
         L" "+handleText(handles[0])+L" "+handleText(handles[1]);
     if(!options.create)readyArgs+=L" --previous "+quote(target);
     if(options.enableStartup)readyArgs+=std::wstring(L" ")+startupFlag;
+    if(options.lowFps)readyArgs+=std::wstring(L" ")+(options.lowFps==30?lowPower30Flag:lowPowerFlag);
     if(options.remember)readyArgs+=std::wstring(L" ")+rememberFlag;
     if(ready && self && launchWithHandles(installedPath,readyArgs,handles,2,child)){
         Handle thread(child.hThread),process(child.hProcess);

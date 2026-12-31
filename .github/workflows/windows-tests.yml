@@ -4,13 +4,11 @@ on:
   push:
     paths:
       - "Windows/**"
-      - "Resources/**"
       - "Assets/MeowseIcon.ico"
       - ".github/workflows/windows-tests.yml"
   pull_request:
     paths:
       - "Windows/**"
-      - "Resources/**"
       - "Assets/MeowseIcon.ico"
       - ".github/workflows/windows-tests.yml"
   workflow_dispatch:
@@ -21,34 +19,28 @@ permissions:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 40
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: npm
-          cache-dependency-path: Windows/native/package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Build and test both Windows packages
-        shell: pwsh
-        run: .\Windows\tests\run.ps1
-      - name: Show the performance report
+      - name: Set up LLVM-MinGW
         shell: pwsh
         run: |
-          $source = "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/raw/$env:GITHUB_SHA"
-          $report = Get-Content dist/test-results/performance.md -Raw -Encoding utf8
-          $report.Replace('performance-colors/', "$source/Windows/tests/performance-colors/").Replace('(../../Windows/', "($source/Windows/") |
-            Add-Content $env:GITHUB_STEP_SUMMARY -Encoding utf8
-      - name: Keep the performance measurements
-        if: always()
+          $name = 'llvm-mingw-20261215-ucrt-x86_64'
+          $archive = Join-Path $env:RUNNER_TEMP "$name.zip"
+          Invoke-WebRequest "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$name.zip" -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '3A8A99A53BA23F48E8F9C41214E3170A97AEB1B0B7D9DD2EB4E2C514669A2797') {
+              throw 'Unexpected LLVM-MinGW archive'
+          }
+          Expand-Archive -LiteralPath $archive -DestinationPath $env:RUNNER_TEMP
+      - name: Build and test the Windows release
+        shell: pwsh
+        run: |
+          $toolchain = Join-Path $env:RUNNER_TEMP 'llvm-mingw-20261215-ucrt-x86_64'
+          .\Windows\build.ps1 -Toolchain $toolchain -Test -CompatibilityAsset
+      - name: Keep the verified packages
         uses: actions/upload-artifact@v4
         with:
-          name: windows-performance
+          name: CatCursor-Windows-x64
           path: |
-            dist/test-results/performance.md
-            dist/test-results/performance.json
-            dist/test-results/performance-colors/
-          if-no-files-found: ignore
+            dist/native-realtime-full/CatCursor-Windows-x64.zip
+            dist/native-realtime-full/v1-upgrade/CatCursor-Windows-x64-Full.zip

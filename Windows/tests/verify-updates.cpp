@@ -130,6 +130,29 @@ void checkArchive(const wchar_t* root,const wchar_t* name,const wchar_t* digestF
 
 int wmain(int argc,wchar_t** argv){
     try{
+        const std::wstring_view command=argc>=2?argv[1]:L"";
+        if(argc==4 && (command==L"--full-package"||command==L"--unified-package")){
+            const bool full=command==L"--full-package";
+            checkFeedSelection();
+            checkMetadata();
+            const auto path=readArgumentDirectory(argv[2],full?L"CatCursor-Windows-x64-Full.zip":L"CatCursor-Windows-x64.zip");
+            ZipReader reader(path);
+            reader.input.seekg(0,std::ios::end);
+            Release release;
+            release.bytes=uint64_t(reader.input.tellg());
+            reader.input.seekg(0);
+            release.digest="sha256:"+std::string(argv[3],argv[3]+wcslen(argv[3]));
+            const auto output=readArgumentDirectory(argv[2],L"full-package-stage.exe");
+            std::atomic<bool> cancelled{false};
+            std::atomic<unsigned> percent{0};
+            std::wstring stage;
+            unpack(reader,release,output,stage,cancelled,percent);
+            auto product=readProduct(stage);
+            expect(product.recognized && product.edition==(full?Edition::Full:Edition::Base) && percent==100,"package product");
+            expect(DeleteFileW(stage.c_str()),"clean verified output");
+            std::cout<<"PASS release metadata, repository selection and Windows package verification\n";
+            return 0;
+        }
         expect(argc==2,"pass the fixture directory");
         checkFeedSelection();
         checkMetadata();

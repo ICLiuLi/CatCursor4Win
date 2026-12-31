@@ -1,0 +1,7 @@
+Slider, persistence, rolling, dizziness, rest states and live/fading yarn opacity passed.
+PASS release metadata, repository selection and full package verification
+PASS update dialog states, formatting, DPI and reopen
+PASS update dialog states, formatting, DPI and reopen
+frames 388 peak 2 mean 0.0302888 worst_frame_mean 0.324845
+PASS cache reload, corruption fallback, prompt variants, mode and FPS limits
+PASS install, enable low power, persist without startup and write isolated cache

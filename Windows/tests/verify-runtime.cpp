@@ -30,6 +30,56 @@ struct TestPet {
     }
 };
 
+void testSittingStability(Coat coat,bool tight){
+    TestPet test;
+    auto& pet=test.pet;
+    pet.coat=coat;
+    pet.tightFollow.enabled=tight;
+    pet.screen=MonitorFromPoint(test.origin,MONITOR_DEFAULTTONEAREST);
+    pet.nextDisplayCheck=100;
+    pet.screenDirty=false;
+    auto step=[&](int x,int y,double t){
+        POINT point{test.origin.x+x,test.origin.y+y};
+        pet.updateScreen(point,t);
+        pet.render(point,t,1./60);
+    };
+    step(0,0,16);
+    double start=pet.restStart;
+    requireTest(start==16,"start normal rest");
+    auto breed=pet.breedRest();
+    const double seatedAt=start+pet.approachSeconds+(breed?breed->sitDownSeconds:sitDownSeconds);
+    step(0,0,seatedAt+.1);
+    requireTest(pet.seated,"reach seated pose");
+    auto x=pet.x,y=pet.y;
+    for(int i=1;i<=28;i++){
+        step(i%2?1:-1,i%3-1,seatedAt+.5*i);
+        requireTest(pet.seated&&!pet.rejoining&&pet.restStart==start,"one-pixel drift caused a stand / sit loop");
+        requireTest(pet.x==x&&pet.y==y,"jitter changed resting anchor");
+    }
+    step(2,0,seatedAt+14.1);
+    requireTest(pet.seated,"two pixels remain within anchor tolerance");
+    step(3,0,seatedAt+14.2);
+    requireTest(pet.restStart<0,"slow movement must accumulate from the resting anchor");
+    requireTest(!pet.seated,"real movement leaves sitting");
+    // Small offsets at 200% DPI must not restart the rest timeline or
+    // prevent the planned transition to a prone pose. Explicit input wins.
+    TestPet stationary;
+    auto& other=stationary.pet;
+    other.coat=coat;other.dpi=2;other.tightFollow.enabled=tight;
+    other.screen=pet.screen;other.nextDisplayCheck=100;other.screenDirty=false;
+    other.render(stationary.origin,16,1./60);
+    auto proneAt=16+(breed?other.approachSeconds+breed->sitDownSeconds+sitSeconds+breed->lieSeconds:
+                       other.lieDownEndTime());
+    auto anchor=stationary.origin;
+    for(double t=16.05;t<proneAt+.5;t+=.125){
+        anchor.x=stationary.origin.x+(t<20?0:4);
+        other.updateScreen(anchor,t);other.render(anchor,t,1./60);
+        requireTest(other.restStart==16&&!other.rejoining,"rest timeline restarted at scaled DPI");
+    }
+    requireTest(other.lyingDown,"rest still reaches the planned prone pose");
+    other.play(black_pawLeft,.42,proneAt+1);
+    requireTest(other.restStart<0,"explicit input interrupts the rest even without cursor motion");
+}
 void testDefaultsAndSettings(){
     App app;
     requireTest(!app.pet.tightFollow.enabled,"master defaults off");
@@ -349,6 +399,8 @@ int main(){
         testInteraction(black_spinFall,true,true,true);
         for(const auto& coat:coatOptions){
             testRestScheduling(coat.coat);
+            testSittingStability(coat.coat,false);
+            testSittingStability(coat.coat,true);
 #ifdef CATCURSOR_FULL
             if(coat.coat==Coat::Devon)continue;
 #endif

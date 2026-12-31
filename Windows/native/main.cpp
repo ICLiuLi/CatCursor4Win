@@ -259,7 +259,11 @@ struct Pet {
     int direction=0,turns=0;
     int size=78;
     int opacityPercent=maxOpacityPercent;
+#ifdef CATCURSOR_NATIVE_DEVON
+    Coat coat=Coat::Devon;
+#else
     Coat coat=Coat::Black;
+#endif
     bool drag=false;
     enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
     BreedAction breedAction=BreedAction::None;
@@ -662,6 +666,9 @@ struct Pet {
     }
     void selectCoat(Coat selected,double t){
         if(coat==selected)return;
+#ifdef CATCURSOR_NATIVE_FULL
+        atlas.releaseFrames();
+#endif
         coat=selected;
         action=restClip={};duration=0;restStart=-1;lastMove=t;stoppedAt=-1;
         sleeping=seated=lyingDown=rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;
@@ -722,7 +729,18 @@ struct Pet {
             homeX=right<=maxX?std::max(homeX,right):std::max(minX,left);
         }
     }
+    // Preserve a fixed resting anchor. A noisy sensor may report adjacent
+    // pixels, but slow intentional motion accumulates past this tolerance.
+    POINT restPointer(POINT p) const {
+        if(restStart<0||drag||rejoining)return p;
+        const double dx=double(p.x)-last.x,dy=double(p.y)-last.y;
+        if(dx==0&&dy==0)return p;
+        if(dx*dx+dy*dy>4*dpi*dpi)return p;
+        if(screen&&MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST)!=screen)return p;
+        return last;
+    }
     void updateScreen(POINT p,double t){
+        p=restPointer(p);
         if(screen && (sleeping||seated||lyingDown) && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
         if(rejoining && tracksDuring(action))finishRecovery();
         sampleWakeCursor(p,t);
@@ -927,6 +945,7 @@ struct Pet {
         }
     }
     double render(POINT p,double t,double dt,bool highPerformance=false){
+        p=restPointer(p);
         restStillUntil=-1;
         double s=dpi*size/100.;
         double dx=p.x-last.x,dy=p.y-last.y;
@@ -1045,6 +1064,9 @@ struct Pet {
         }
         if(seated || lyingDown || sleeping){restClip=clip;restProgress=progress;}
         int id=frame(clip,angle,progress);
+#ifdef CATCURSOR_RENDER_WORKER
+        const int withinClip=id-clip.first;
+#endif
         if(id<coatOffset){
             if(coat==Coat::Orange)id+=coatOffset;
 #ifdef CATCURSOR_FULL
@@ -1053,7 +1075,15 @@ struct Pet {
             if(coat==Coat::Longhair)id+=longhairOffset;
 #endif
         }
-        cat.show(atlas,id,s/2,x,y,scaledOpacity());
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+        // Submit both visuals atomically during dragging and the release fade.
+        if(atlas.gpu)atlas.gpu->batching=drag||t-released<.9;
+#endif
+        cat.show(atlas,id,s/2,x,y,scaledOpacity()
+#ifdef CATCURSOR_RENDER_WORKER
+                 ,clip.dirs>1?float(std::remainder(angle,tau)):live2d::authoredYaw,0,id-withinClip
+#endif
+        );
         if(drag || t-released<.9){
             if(drag){
                 double blend=1-std::exp(-26*dt);
@@ -1066,10 +1096,28 @@ struct Pet {
             }
             spin=std::fmod(spin+std::hypot(vx,vy)*dt/(tau*17*s),1.);
             int alpha=drag?255:int(255*std::min(1.,(.9-t+released)*2));
-            yarn.show(atlas,frame(ball,0,spin),s/2,ballX,ballY,scaledOpacity(alpha));
+            yarn.show(atlas,frame(ball,0,spin),s/2,ballX,ballY,scaledOpacity(alpha)
+#ifdef CATCURSOR_RENDER_WORKER
+                      ,live2d::authoredYaw,1,ball.first
+#endif
+            );
             hz=maxRefreshHz;
             restStillUntil=-1;
-        }else yarn.hide();
+        }else{
+#ifdef CATCURSOR_RENDER_WORKER
+            atlas.stopPending(1);
+#endif
+            yarn.hide();
+        }
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+        if(atlas.gpu&&atlas.gpu->batching){
+            atlas.gpu->batching=false;
+            PET_MARK(End);
+            try{atlas.gpu->commit();}
+            catch(...){cat.hide();yarn.hide();atlas.gpu.reset();atlas.gpuFailed=true;}
+            PET_MARK(Position);
+        }
+#endif
         if(!highPerformance && restStillUntil>t)return restStillUntil-t;
         return 1./(highPerformance?maxRefreshHz:hz);
     }
@@ -1093,6 +1141,94 @@ struct App {
     double fps=0;
     installation::Storage installStorage;
     std::wstring prefs;
+#ifdef CATCURSOR_NATIVE_FULL
+    // Persisted values. Existing low-power preferences use 2 (60 FPS).
+    enum class Mode { Normal=0, High=1, Low60=2, Low30=3 };
+    struct ModeMenuItem {
+        UINT id;
+        Mode mode;
+        const wchar_t* label;
+    };
+    static constexpr ModeMenuItem modeMenuItems[]={
+        {230,Mode::Normal,L"普通模式（最高 60 帧）"},
+        {5,Mode::High,L"高帧率模式（最高 120 帧）"},
+        {231,Mode::Low60,L"低功耗模式（最高 60 帧）"},
+        {232,Mode::Low30,L"低功耗模式（最高 30 帧）"},
+    };
+    void appendModeMenu(HMENU menu) const {
+        for(const auto& item:modeMenuItems)
+            AppendMenuW(menu,MF_STRING|(mode==item.mode?MF_CHECKED:0),item.id,item.label);
+    }
+    static bool isLow(Mode m){return m==Mode::Low30||m==Mode::Low60;}
+    static Mode lowMode(int fps){return fps==30?Mode::Low30:Mode::Low60;}
+    Mode mode=Mode::Normal;
+    Mode benchmarkMode=Mode::Normal;
+    SIZE_T beforeModeBytes=0,afterModeBytes=0;
+    static SIZE_T privateBytes(){
+        PROCESS_MEMORY_COUNTERS_EX info{};info.cb=sizeof(info);
+        check(GetProcessMemoryInfo(GetCurrentProcess(),reinterpret_cast<PROCESS_MEMORY_COUNTERS*>(&info),sizeof(info)));
+        return info.PrivateUsage;
+    }
+    bool installedHere()const{
+        const auto exe=update::executablePath();
+        return installation::samePath(exe,installation::remembered(installStorage))&&!installation::temporary(exe);
+    }
+    std::wstring bakeDirectory()const{
+        if(benchmark)return (std::filesystem::current_path()/L"test-cache").wstring();
+        return installation::join(installStorage.active,L"RenderCache");
+    }
+    void warning(const wchar_t* message){
+        if(benchmark)throw std::runtime_error("Requested benchmark mode unavailable");
+        if(!tray.hWnd)return;
+        wcscpy_s(tray.szInfoTitle,L"已切换至普通模式");
+        wcscpy_s(tray.szInfo,message);
+        tray.uFlags|=NIF_INFO;tray.dwInfoFlags=NIIF_WARNING;
+        Shell_NotifyIconW(NIM_MODIFY,&tray);tray.uFlags&=~NIF_INFO;
+    }
+    void switchMode(Mode requested){
+        if(isLow(requested)&&!benchmark&&!installedHere())requested=Mode::Normal;
+        if(isLow(requested)&&isLow(mode)&&pet.atlas.bake&&pet.atlas.bake->healthy()){
+            mode=requested;dirty=true;return;
+        }
+        pet.cat.hide();pet.yarn.hide();pet.atlas.releaseFrames();
+        pet.atlas.enableBake({});
+        mode=requested;
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+        if(!pet.atlas.enableGpu(mode==Mode::High)){
+            mode=Mode::Normal;pet.atlas.gpuFailed=false;
+            warning(L"无法启动 GPU 渲染，请检查显卡驱动。");
+        }
+#endif
+        if(isLow(mode)&&!pet.atlas.enableBake(bakeDirectory())){
+            mode=Mode::Normal;
+            warning(L"无法创建动作缓存，请检查可用空间和目录权限。");
+        }
+        setHighPerformance(mode==Mode::High);
+    }
+    static std::wstring lowPrompt(bool installed,int size,double dpi){
+        double z=size*dpi/78.;
+        const wchar_t* range=z<=1.05?L"约 3～30 MB":z<=1.65?L"约 5～60 MB":L"约 10～128 MB";
+        std::wstring message=installed?L"开启低功耗模式吗？":L"低功耗模式需要先安装猫猫光标。";
+        message+=L"\r\n\r\n常用动作会保存在本机，当前大小预计占用";
+        message+=range;
+        message+=L"。所有猫咪共用缓存，最多占用 128 MiB。";
+        if(!installed)message+=L"\r\n\r\n程序另需约 5 MB。选择安装目录后会自动开启低功耗模式，不会额外开启自启动。\r\n\r\n现在安装吗？";
+        return message;
+    }
+    void requestLowPower(const std::wstring& shortcut,Mode requested){
+        if(mode==requested)return;
+        if(isLow(mode)&&installedHere()){switchMode(requested);return;}
+        const int fps=requested==Mode::Low30?30:60;
+        const bool installed=installedHere();
+        auto prompt=lowPrompt(installed,pet.size,pet.dpi);
+        std::wstring title=installed?L"低功耗模式":L"安装并开启低功耗模式";
+        title+=L"（"+std::to_wstring(fps)+L" 帧）";
+        if(MessageBoxW(control,prompt.c_str(),title.c_str(),
+                       MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES)return;
+        if(installed)switchMode(requested);
+        else installForOption(shortcut,fps);
+    }
+#endif
     void setHighPerformance(bool enabled){
         highPerformance=enabled;
         pet.atlas.setHighPerformance(enabled);
@@ -1100,13 +1236,19 @@ struct App {
     }
     int targetHz() const {
         if(benchmarkHz)return benchmarkHz;
-        return highPerformance?pet.refreshHz:std::min(pet.refreshHz,defaultRefreshHz);
+#ifdef CATCURSOR_NATIVE_FULL
+        if(mode==Mode::Low30)return std::min(30,pet.refreshHz);
+#endif
+        return std::min(pet.refreshHz,highPerformance?maxRefreshHz:defaultRefreshHz);
     }
     void settings(bool save){
         if(save){
             std::ofstream file(prefs.c_str());
             file<<coatOptions[static_cast<int>(pet.coat)].key<<"\n"<<pet.size<<"\n"
                 <<"highPerformance "<<highPerformance<<"\n"
+#ifdef CATCURSOR_NATIVE_FULL
+                <<"renderMode "<<int(mode)<<"\n"
+#endif
                 <<"opacity "<<pet.opacityPercent<<"\n"
                 <<"tightFollow "<<pet.tightFollow.enabled<<"\n";
             for(const auto& option:tightFollowOptions){
@@ -1116,12 +1258,20 @@ struct App {
             std::ifstream file(prefs.c_str());
             std::string coat;int s;
             if(file>>coat>>s){
+#ifndef CATCURSOR_NATIVE_DEVON
                 pet.coat=Coat::Black;
                 for(const auto& option:coatOptions)if(coat==option.key)pet.coat=option.coat;
+#endif
                 if(s==55||s==78||s==116)pet.size=s;
                 std::string setting;
                 int value=0;
+#ifdef CATCURSOR_NATIVE_FULL
+                int requested=-1;
+#endif
                 while(file>>setting>>value){
+#ifdef CATCURSOR_NATIVE_FULL
+                    if(setting=="renderMode"&&value>=0&&value<=int(Mode::Low30))requested=value;
+#endif
                     if(setting=="highPerformance")setHighPerformance(value==1);
                     if(setting=="tightFollow")pet.tightFollow.enabled=value==1;
                     for(const auto& option:tightFollowOptions){
@@ -1133,6 +1283,9 @@ struct App {
                         pet.opacityPercent=value;
                     }
                 }
+#ifdef CATCURSOR_NATIVE_FULL
+                switchMode(requested>=0?Mode(requested):highPerformance?Mode::High:Mode::Normal);
+#endif
             }
         }
     }
@@ -1142,6 +1295,7 @@ struct App {
             wcscpy_s(tray.szTip,L"猫猫光标 · 已关闭");
             Shell_NotifyIcon(NIM_MODIFY,&tray);
             laser.set(0);pet.cat.hide();pet.yarn.hide();
+            pet.atlas.releaseFrames();
             CancelWaitableTimer(timer);
         }else{
             wcscpy_s(tray.szTip,L"猫猫光标");
@@ -1214,24 +1368,37 @@ struct App {
         }
         SetForegroundWindow(opacityDialog);
     }
-    void enableStartup(const std::wstring& shortcut){
+    void installForOption(const std::wstring& shortcut,int lowFps=0){
+        const bool low=lowFps!=0;
         const auto exe=update::executablePath();
         const auto remembered=installation::remembered(installStorage);
-        if(installation::samePath(exe,remembered) && !installation::temporary(exe)){
+        if(!low && installation::samePath(exe,remembered) && !installation::temporary(exe)){
             if(completeInstallation(installStorage,shortcut,exe,exe,true))return;
             MessageBoxW(control,L"无法开启开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
             return;
         }
         auto suggested=installation::folderOf(remembered);
         if(suggested.empty())suggested=installation::knownFolder(FOLDERID_UserProgramFiles);
-        const auto folder=installation::chooseDirectory(control,L"选择安装目录并开启自启动",suggested);
+        const auto folder=installation::chooseDirectory(control,low?L"选择安装目录并开启低功耗模式":L"选择安装目录并开启自启动",suggested);
         if(folder.empty())return;
+#if defined(CATCURSOR_RENDER_WORKER) && !defined(CATCURSOR_NATIVE_FULL)
+#ifdef CATCURSOR_RENDER_LIVE
+        auto target=installation::join(folder,L"CatCursor-Live2D-Trial.exe");
+#else
+        auto target=installation::join(folder,L"CatCursor-Hybrid2D-Trial.exe");
+#endif
+#else
         auto target=installation::installedIn(folder);
         if(target.empty())target=installation::join(folder,update::wide(std::string(update::currentSource.executable)));
+#endif
         if(installation::samePath(exe,target)){
-            if(!completeInstallation(installStorage,shortcut,exe,exe,true)){
-                MessageBoxW(control,L"无法保存安装位置和开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+            if(!completeInstallation(installStorage,shortcut,exe,exe,!low,low)){
+                MessageBoxW(control,L"无法保存安装位置或设置。",L"猫猫光标",MB_OK|MB_ICONWARNING);
+                return;
             }
+#ifdef CATCURSOR_NATIVE_FULL
+            if(low)switchMode(lowMode(lowFps));
+#endif
             return;
         }
         const bool create=!installation::exists(target);
@@ -1242,12 +1409,14 @@ struct App {
                 MessageBoxW(control,L"此处已有同名文件或更高版本，请选择其他文件夹。",L"猫猫光标",MB_OK|MB_ICONINFORMATION);
                 return;
             }
-            auto message=std::wstring(L"要替换这个位置的程序并开启自启动吗？\r\n")+target;
+            auto message=std::wstring(low?L"要替换这个位置的程序并开启低功耗模式吗？\r\n":L"要替换这个位置的程序并开启自启动吗？\r\n")+target;
+#ifndef CATCURSOR_UNIFIED_PACKAGE
             if(previous.edition!=incoming.edition)message+=L"\r\n这会切换精简版和完整版。";
+#endif
             if(MessageBoxW(control,message.c_str(),L"安装猫猫光标",MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDYES)return;
         }
         const bool rename=&update::currentSource==&update::meowseSource && !update::meowseInstallPath(target).empty();
-        if(stageLocalCopy(exe,target,laser.guard,{true,create,rename,true}))quit=true;
+        if(stageLocalCopy(exe,target,laser.guard,{true,create,rename,!low,low,lowFps}))quit=true;
         else MessageBoxW(control,L"安装无法开始，请检查文件夹的写入权限。",L"猫猫光标",MB_OK|MB_ICONWARNING);
     }
     bool usingOpacityDialog() const {
@@ -1261,22 +1430,33 @@ struct App {
         auto add=[&](UINT id,const wchar_t* name,bool on=false){
             AppendMenu(m,MF_STRING|(on?MF_CHECKED:0),id,name);
         };
+#ifdef CATCURSOR_NATIVE_DEVON
+        add(9,L"三花德文",true);
+#else
         for(const auto& option:coatOptions)add(option.menu,option.label,pet.coat==option.coat);
+#endif
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
         add(55,L"小",pet.size==55);add(78,L"中",pet.size==78);add(116,L"大",pet.size==116);
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
-        constexpr UINT highPerformanceItem=5;
         constexpr UINT startupItem=6, updateItem=7, fullUpdateItem=11, opacityItem=200;
         constexpr UINT tightFollowItem=210,tightFollowOptionItem=211;
+#ifdef CATCURSOR_NATIVE_FULL
+        appendModeMenu(m);
+        AppendMenuW(m,MF_SEPARATOR,0,nullptr);
+#else
+        constexpr UINT highPerformanceItem=5;
+        add(highPerformanceItem,L"高性能模式（最高 120 帧）",highPerformance);
+#endif
         const auto opacityLabel=L"不透明度…（"+std::to_wstring(pet.opacityPercent)+L"%）";
         add(opacityItem,opacityLabel.c_str());
-        add(highPerformanceItem,L"高性能模式（最高 120 FPS）",highPerformance);
         HMENU tightFollowMenu=CreatePopupMenu();
         AppendMenuW(tightFollowMenu,MF_STRING|(pet.tightFollow.enabled?MF_CHECKED:0),
                     tightFollowItem,L"启用紧密跟随");
         AppendMenuW(tightFollowMenu,MF_SEPARATOR,0,nullptr);
         for(const auto& option:tightFollowOptions){
+#ifndef CATCURSOR_UNIFIED_PACKAGE
             if(option.action==TightFollowAction::BoardExit && update::installedEdition==update::Edition::Base)continue;
+#endif
             const auto index=static_cast<unsigned>(option.action);
             const UINT flags=MF_STRING|(pet.tightFollow.enabled?0:MF_GRAYED)|
                 (pet.tightFollow.selected[index]?MF_CHECKED:0);
@@ -1288,10 +1468,14 @@ struct App {
         const auto shortcut=installation::shortcutPath();
         const DWORD attributes=GetFileAttributesW(shortcut.c_str());
         const bool startsOnLogin=attributes!=INVALID_FILE_ATTRIBUTES && !(attributes&FILE_ATTRIBUTE_DIRECTORY);
+#ifndef CATCURSOR_NATIVE_DEVON
         add(startupItem,L"开机自启动",startsOnLogin);
         add(updateItem,L"检查更新");
+#ifndef CATCURSOR_UNIFIED_PACKAGE
         if(update::installedEdition==update::Edition::Base)add(fullUpdateItem,L"更新为完整包");
+#endif
         AppendMenu(m,MF_SEPARATOR,0,nullptr);
+#endif
         add(3,paused?L"启动猫猫光标":L"关闭猫猫光标");add(4,L"退出");
         POINT p{};GetCursorPos(&p);SetForegroundWindow(control);
         UINT id=TrackPopupMenu(m,TPM_RETURNCMD|TPM_RIGHTBUTTON,p.x,p.y,0,control,nullptr);
@@ -1300,7 +1484,15 @@ struct App {
         if(id==4)quit=true;
         for(const auto& option:coatOptions)if(id==option.menu)pet.selectCoat(option.coat,now());
         if(id==55||id==78||id==116)pet.size=id;
+#ifdef CATCURSOR_NATIVE_FULL
+        for(const auto& item:modeMenuItems)if(id==item.id&&mode!=item.mode){
+            if(isLow(item.mode))requestLowPower(shortcut,item.mode);
+            else switchMode(item.mode);
+            break;
+        }
+#else
         if(id==highPerformanceItem)setHighPerformance(!highPerformance);
+#endif
         if(id==tightFollowItem)pet.tightFollow.enabled=!pet.tightFollow.enabled;
         if(pet.tightFollow.enabled && id>=tightFollowOptionItem &&
            id<tightFollowOptionItem+pet.tightFollow.selected.size()){
@@ -1309,7 +1501,7 @@ struct App {
         }
         if(id==opacityItem)showOpacity();
         if(id==startupItem){
-            if(!startsOnLogin)enableStartup(shortcut);
+            if(!startsOnLogin)installForOption(shortcut);
             else if(!removeStartupShortcut(shortcut)){
                 MessageBoxW(control,L"无法关闭开机自启动。",L"猫猫光标",MB_OK|MB_ICONWARNING);
             }
@@ -1317,7 +1509,7 @@ struct App {
         if(id==updateItem || id==fullUpdateItem){
             updater.show(control,id==fullUpdateItem?update::Edition::Full:update::installedEdition);
         }
-        if(id && id!=startupItem && id!=updateItem && id!=fullUpdateItem && id!=opacityItem)settings(true);
+        if(!quit && id && id!=startupItem && id!=updateItem && id!=fullUpdateItem && id!=opacityItem)settings(true);
         dirty=true;
     }
     void input(HRAWINPUT h){
@@ -1361,6 +1553,9 @@ struct App {
     static LRESULT CALLBACK proc(HWND w,UINT msg,WPARAM wp,LPARAM lp){
         auto self=reinterpret_cast<App*>(GetWindowLongPtr(w,GWLP_USERDATA));
         if(self)try{
+#ifdef CATCURSOR_RENDER_WORKER
+            if(msg==live2d::frameReadyMessage){if(!self->paused)self->dirty=true;return 0;}
+#endif
             if(msg==update::readyMessage){
                 if(self->updater.install(self->laser.guard))self->quit=true;
                 return 0;
@@ -1386,7 +1581,12 @@ struct App {
     void init(HINSTANCE instance){
         pet.atlas.init();
         WNDCLASS cls{};
-        cls.lpfnWndProc=proc;cls.hInstance=instance;cls.lpszClassName=L"CatCursor.Native";
+        cls.lpfnWndProc=proc;cls.hInstance=instance;
+#if defined(CATCURSOR_RENDER_WORKER) && !defined(CATCURSOR_NATIVE_FULL)
+        cls.lpszClassName=L"CatCursor.Native.RenderTrial";
+#else
+        cls.lpszClassName=L"CatCursor.Native";
+#endif
         check(RegisterClass(&cls)!=0);
         auto window=[&](DWORD extra){
             HWND w=CreateWindowEx(WS_EX_TOOLWINDOW|extra,cls.lpszClassName,L"CatCursor",
@@ -1396,11 +1596,22 @@ struct App {
             return w;
         };
         control=window(0);
+#ifdef CATCURSOR_RENDER_WORKER
+        pet.atlas.notify(control);
+#endif
         DWORD overlay=WS_EX_NOACTIVATE|WS_EX_TRANSPARENT|WS_EX_LAYERED|WS_EX_TOPMOST;
         pet.cat.hwnd=window(overlay);pet.yarn.hwnd=window(overlay);
         timer=CreateWaitableTimerEx(nullptr,nullptr,CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,TIMER_ALL_ACCESS);
         if(!timer)timer=CreateWaitableTimer(nullptr,FALSE,nullptr);
         check(timer!=nullptr);
+#ifdef CATCURSOR_NATIVE_FULL
+        if(benchmark){
+            beforeModeBytes=privateBytes();
+            switchMode(benchmarkMode);
+            afterModeBytes=privateBytes();
+            return;
+        }
+#endif
         installStorage=installation::storage();
         prefs=installation::preparePreferences(installStorage);
         settings(false);
@@ -1425,7 +1636,7 @@ struct App {
         for(auto w:{pet.cat.hwnd,pet.yarn.hwnd,control})if(w)DestroyWindow(w);
     }
     void run(HANDLE ready=nullptr,HANDLE helper=nullptr,const std::wstring& previous={},
-             bool enableStartupOnReady=false,bool rememberOnReady=false){
+             bool enableStartupOnReady=false,bool rememberOnReady=false,int lowOnReady=0){
         double last=-1,deadline=0,armed=-1,report=0,shortest=1,probeAt=-1;
         int frames=0,total=0,peakHz=0;
         bool previousWasActive=false;
@@ -1446,7 +1657,10 @@ struct App {
                 if(probeAt>=0 && t>=probeAt){
                     // Programmatic and some remote pointer moves have no mouse raw-input message.
                     POINT p{};
-                    if(GetCursorPos(&p) && (p.x!=pet.last.x || p.y!=pet.last.y))dirty=true;
+                    if(GetCursorPos(&p)){
+                        p=pet.restPointer(p);
+                        if(p.x!=pet.last.x||p.y!=pet.last.y)dirty=true;
+                    }
                     probeAt=t+restingCursorProbeSeconds;
                 }
                 if(dirty){deadline=std::min(deadline,last+1./targetHz());dirty=false;probeAt=-1;}
@@ -1460,7 +1674,14 @@ struct App {
                                <<" minimum_interval_ms "<<shortest*1000<<" target_hz "<<peakHz
                                <<" active_p95_ms "<<timing.p95()*1000
                                <<" active_maximum_ms "<<timing.longest()*1000
-                               <<" active_samples "<<timing.activeGaps.size()<<"\n";
+                               <<" active_samples "<<timing.activeGaps.size();
+#ifdef CATCURSOR_RENDER_WORKER
+                            pet.atlas.report(out);
+#ifdef CATCURSOR_NATIVE_FULL
+                            out<<" before_mode_bytes "<<beforeModeBytes<<" after_mode_bytes "<<afterModeBytes;
+#endif
+#endif
+                            out<<"\n";
                             check(total>0 && shortest+1e-9>=1./peakHz);break;
                         }
                         p={LONG(700+350*sin(u*4)),LONG(600+210*sin(u*6))};
@@ -1475,7 +1696,13 @@ struct App {
                             double u=t-start;
                             if(u>=6)pet.drop(t);
                             else pet.drag=u>=3;
+#ifndef CATCURSOR_NATIVE_DEVON
+#ifdef CATCURSOR_NATIVE_FULL
+                            pet.coat=static_cast<Coat>(std::min(4,int(u/2)));
+#else
                             pet.coat=u>=7?Coat::Orange:Coat::Black;
+#endif
+#endif
                             if(u>=8&&pet.actionTime<0)pet.play(black_roll,.64,t);
                         }else{
                             if(held && !(GetAsyncKeyState(VK_LBUTTON)&0x8000)){
@@ -1488,12 +1715,30 @@ struct App {
                             repairOverlay();
                             previousWasActive=false;
                         }
+#ifdef CATCURSOR_NATIVE_FULL
+                        // Resting poses need no refresh between authored changes.
+                        double period=pet.render(p,t,dt,false);
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+                        if(pet.atlas.gpuFailed){
+                            switchMode(Mode::Normal);
+                            warning(L"显卡连接中断，已恢复 CPU 渲染。");
+                        }
+#endif
+                        if(pet.atlas.bake&&!pet.atlas.bake->healthy()){
+                            switchMode(Mode::Normal);
+                            warning(L"动作缓存无法写入，请检查磁盘空间。");
+                        }
+#else
                         double period=pet.render(p,t,dt,highPerformance);
+#endif
                         if(!benchmark)laser.set(pet.drag?2:1,restoreOverlay);
                         restoreOverlay=false;
                         if(ready){
                             if(!completeInstallation(installStorage,installation::shortcutPath(),update::executablePath(),
                                                      previous,enableStartupOnReady,rememberOnReady)){failed=true;break;}
+#ifdef CATCURSOR_NATIVE_FULL
+                            if(lowOnReady&&rememberOnReady){switchMode(lowMode(lowOnReady));settings(true);}
+#endif
                             SetEvent(ready);
                             ready=nullptr;
                         }
@@ -1609,6 +1854,7 @@ struct UpdateLaunch {
     HANDLE ready=nullptr,helper=nullptr;
     std::wstring previous;
     bool enableStartup=false,remember=false,internal=false;
+    int lowFps=0;
 };
 
 UpdateLaunch updateLaunchArguments(){
@@ -1625,6 +1871,8 @@ UpdateLaunch updateLaunchArguments(){
         for(int i=4;i<count;++i){
             if(!wcscmp(args[i],L"--previous") && i+1<count)result.previous=args[++i];
             else if(!wcscmp(args[i],update::startupFlag))result.enableStartup=true;
+            else if(!wcscmp(args[i],update::lowPowerFlag))result.lowFps=60;
+            else if(!wcscmp(args[i],update::lowPower30Flag))result.lowFps=30;
             else if(!wcscmp(args[i],update::rememberFlag))result.remember=true;
         }
     }else if(count==3 && !wcscmp(args[1],L"--update-cleanup")){
@@ -1644,6 +1892,17 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
     if(helper)SetHandleInformation(helper.get(),HANDLE_FLAG_INHERIT,0);
     int benchmarkHz=!wcscmp(args,L"--benchmark 120")?maxRefreshHz:
                     !wcscmp(args,L"--benchmark 60")?defaultRefreshHz:0;
+#ifdef CATCURSOR_NATIVE_FULL
+    bool low30=!wcscmp(args,L"--benchmark low30"),low60=!wcscmp(args,L"--benchmark low60");
+    const bool cpu120=!wcscmp(args,L"--benchmark cpu120");
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+    const bool gpu60=!wcscmp(args,L"--benchmark gpu60");
+#else
+    constexpr bool gpu60=false;
+#endif
+    if(low30||low60)benchmarkHz=low30?30:60;
+    if(gpu60||cpu120)benchmarkHz=gpu60?60:120;
+#endif
     bool benchmark=benchmarkHz || !wcscmp(args,L"--benchmark");
     if(FAILED(CoInitializeEx(nullptr,COINIT_APARTMENTTHREADED)))return 1;
     int code=0;
@@ -1653,6 +1912,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
             std::wstring pending,restartPath;
             bool replace=false;
             const auto exe=update::executablePath();
+#if !defined(CATCURSOR_RENDER_WORKER) || defined(CATCURSOR_NATIVE_FULL)
             if(!benchmark && !launch.internal){
                 RunningCopy running;
                 EnumWindows(findRunningCopy,reinterpret_cast<LPARAM>(&running));
@@ -1661,7 +1921,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
                     const auto before=update::installedProduct(target),after=update::installedProduct(exe);
                     auto details=L"已找到安装在以下位置的猫猫光标：\r\n"+target+L"\r\n"+
                         update::versionText(before.version)+L" → "+update::versionText(after.version);
+#ifndef CATCURSOR_UNIFIED_PACKAGE
                     if(before.edition!=after.edition)details+=L"。这会切换精简版和完整版。";
+#endif
                     const auto answer=DialogBoxParamW(instance,MAKEINTRESOURCEW(IDD_PORTABLE_UPDATE),nullptr,
                         portableUpdateProc,reinterpret_cast<LPARAM>(details.c_str()));
                     if(answer!=IDYES && answer!=IDNO)return 0;
@@ -1681,6 +1943,7 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
                     restartPath=running.path;
                 }
             }
+#endif
             update::Handle single(CreateMutexW(nullptr,FALSE,benchmark?L"Local\\CatCursor.Windows.Benchmark":L"Local\\CatCursor.Windows"));
             if(!single || GetLastError()==ERROR_ALREADY_EXISTS){
                 if(!pending.empty())DeleteFileW(pending.c_str());
@@ -1697,8 +1960,12 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
             }
             App app;
             app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
+#ifdef CATCURSOR_NATIVE_FULL
+            if(low30||low60)app.benchmarkMode=App::lowMode(benchmarkHz);
+            else if(gpu60||(benchmarkHz==120&&!cpu120))app.benchmarkMode=App::Mode::High;
+#endif
             app.init(instance);
-            app.run(ready && helper?ready.get():nullptr,helper.get(),launch.previous,launch.enableStartup,launch.remember);
+            app.run(ready && helper?ready.get():nullptr,helper.get(),launch.previous,launch.enableStartup,launch.remember,launch.lowFps);
             return 0;
         }();
     }catch(...){

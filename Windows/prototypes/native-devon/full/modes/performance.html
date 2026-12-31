@@ -1,0 +1,589 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>猫猫光标 · 三种渲染模式实测</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5f7;color:#263449;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;margin:auto;padding:32px 4%;max-width:1150px;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,4vw,35px);letter-spacing:-.03em;margin:4px 0} h2{font-size:19px;margin:0 0 8px}
+p{margin:6px 0}small,footer,.meta{font-size:13px;color:#576780}header small{color:#007761;letter-spacing:.08em}
+section{border:1px solid #e0e4eb;border-radius:17px;background:white;padding:22px 26px;margin:18px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:18px}
+.cards div{padding:16px 20px;background:#17344b;color:#fff;border-radius:15px}
+.cards b{display:block;font-size:27px;font-weight:600;color:#bcefe1;line-height:1.5}
+.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+select,button{font:inherit;color:inherit;border:1px solid #ced6de;border-radius:9px;background:#fff;padding:5px 12px;cursor:pointer}
+button[aria-pressed=true]{color:#fff;background:#116458;border-color:#116458}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:10px 0}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid #edf0f4}
+th{font-size:13px;font-weight:500;color:#56687d}
+th:first-child,td:first-child{text-align:left;padding-left:0}td:first-child{font-weight:600}
+tbody tr:last-child td{border:none}
+.line{display:grid;grid-template-columns:134px auto 76px;gap:14px;align-items:center;margin:14px 0}
+.track{background:#f1f3f6;border-radius:8px;overflow:hidden}.bar{background:#147c68;height:13px;border-radius:8px}
+.line b{text-align:right}.note{background:#fff5da;padding:12px 16px;border-radius:10px;color:#704709}
+summary{cursor:pointer;font-weight:600}code{overflow-wrap:anywhere}
+@media(max-width:620px){body{padding:20px 10px}section{padding:16px}.line{grid-template-columns:95px auto 63px;gap:8px;font-size:13px}.cards{grid-template-columns:1fr 1fr}.cards div{padding:10px}.cards b{font-size:22px}}
+</style>
+<header><small>CATCURSOR　 /　WINDOWS x64　 /　1.4.4 本地测试版</small>
+<h1>三种渲染模式实测</h1><p class="meta">Ryzen 9 9950X　·　GeForce RTX 5080　·　3840 × 2160　·　60 Hz</p></header>
+<main>
+<div id="cards" class="cards"></div>
+<section><div class="row"><h2>桌面实际显示</h2><select id="breed" aria-label="选择猫咪"><option value="">五只猫汇总</option>
+<option value="black">黑猫</option><option value="orange">橘猫</option><option value="silver">银渐层</option><option value="devon">三花德文</option><option value="longhair">矮脚英长</option></select></div>
+<div id="desktop"></div><small>每只猫连续跑动转向两轮，每轮 3 秒。通过 DXGI 在桌面读取帧标记，P95 是从请求绘制到合成后能看到该帧的延迟。只统计看到的帧，不含物理面板响应。高帧率档强制请求 120 FPS，屏幕实际显示上限为 60 FPS。</small></section>
+<section><div class="row"><h2>完整程序开销</h2><div><button id="warm" aria-pressed="true">已有缓存</button> <button id="cold" aria-pressed="false">首次生成</button></div></div>
+<div id="bars"></div><div id="mixed"></div>
+<small>独立运行打包的 EXE，10 秒内轮换五只猫，包含转向、拖动和打滚。CPU 按一个逻辑核心折算，私有内存取结束值，均只计应用进程。已有缓存各测四轮。两个低功耗档另在空目录各测一次，普通与高帧率档保持四轮均值。30 FPS 仅用于实验。</small></section>
+<section><h2>传感器功耗</h2><p class="note">这里显示整个 CPU 封装与整张显卡的读数，包含 DWM 和其他程序。背景负载波动可能超过模式间差异，无法把读数直接归因于猫猫光标。</p>
+<div id="power"></div>
+<details><summary>展开每轮读数</summary><div id="rounds"></div></details>
+<small>功耗测试保留实际桌面合成，关闭额外的桌面采集器。每秒读取一次 Windows RAPL 和 NVIDIA NVML，各模式轮换顺序。每轮前后各采 10 秒未运行额外测试程序时的背景值。冷启动测试与预热不参与均值。</small></section>
+</main>
+<footer>ZIP SHA-256　<code id="digest"></code></footer>
+<script>
+const data={
+  "exeSha256": "B5C57D727EB9DC7433F533B19204D6AE32DCFBD5BD234D8C856DBE939188605A",
+  "zipSha256": "8019FB347AE17A950DDB3C8C7273554EB1789E4AB4585095F524CDEE05CE1650",
+  "exeBytes": 4687360,
+  "zipBytes": 3364381,
+  "idle": [
+    {
+      "packageW": 135.0783,
+      "boardW": 144.6223
+    },
+    {
+      "packageW": 133.9707,
+      "boardW": 141.5694
+    },
+    {
+      "packageW": 126.3978,
+      "boardW": 82.5609
+    },
+    {
+      "packageW": 138.4479,
+      "boardW": 142.9136
+    },
+    {
+      "packageW": 134.7493,
+      "boardW": 143.3836
+    },
+    {
+      "packageW": 138.6868,
+      "boardW": 141.3113
+    }
+  ],
+  "modes": [
+    {
+      "mode": "low30",
+      "submittedFrames": 900,
+      "visibleFrames": 900,
+      "refreshHz": 59.9942,
+      "submittedFps": 29.743,
+      "visibleFps": 29.78,
+      "desktopP95ms": 17.784,
+      "submissionP95ms": 2.148,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 29.745,
+          "p95": 17.575
+        },
+        {
+          "cat": "devon",
+          "fps": 29.829,
+          "p95": 17.915
+        },
+        {
+          "cat": "longhair",
+          "fps": 29.75,
+          "p95": 18.179
+        },
+        {
+          "cat": "orange",
+          "fps": 29.747,
+          "p95": 17.391
+        },
+        {
+          "cat": "silver",
+          "fps": 29.829,
+          "p95": 17.703
+        }
+      ],
+      "runs": [
+        {
+          "fps": 29.7133,
+          "corePercent": 4.985442507876999,
+          "privateMiB": 13.40234375,
+          "peakMiB": 27.21875,
+          "bitmapMiB": 5.045909881591797,
+          "p95ms": 33.981,
+          "rendered": 83.0,
+          "diskHits": 245.0,
+          "writes": 18.0,
+          "memoryHits": 74.0,
+          "packageW": 134.5859,
+          "boardW": 145.4826,
+          "deltaW": 37.8191
+        },
+        {
+          "fps": 29.6892,
+          "corePercent": 3.748650485825103,
+          "privateMiB": 13.65625,
+          "peakMiB": 27.578125,
+          "bitmapMiB": 5.045997619628906,
+          "p95ms": 34.0579,
+          "rendered": 80.0,
+          "diskHits": 248.0,
+          "writes": 13.0,
+          "memoryHits": 73.0,
+          "packageW": 140.4217,
+          "boardW": 138.4751,
+          "deltaW": 33.7367
+        },
+        {
+          "fps": 29.7024,
+          "corePercent": 4.204915826929402,
+          "privateMiB": 13.30078125,
+          "peakMiB": 27.140625,
+          "bitmapMiB": 5.081047058105469,
+          "p95ms": 34.0932,
+          "rendered": 74.0,
+          "diskHits": 255.0,
+          "writes": 8.0,
+          "memoryHits": 73.0,
+          "packageW": 133.202,
+          "boardW": 148.6157,
+          "deltaW": 2.0705
+        },
+        {
+          "fps": 29.7092,
+          "corePercent": 4.050106673578849,
+          "privateMiB": 13.015625,
+          "peakMiB": 26.9375,
+          "bitmapMiB": 5.1586151123046875,
+          "p95ms": 34.0903,
+          "rendered": 73.0,
+          "diskHits": 257.0,
+          "writes": 5.0,
+          "memoryHits": 72.0,
+          "packageW": 134.3845,
+          "boardW": 158.0163,
+          "deltaW": 13.3353
+        }
+      ],
+      "mean": {
+        "fps": 29.7035,
+        "corePercent": 4.2473,
+        "privateMiB": 13.3438,
+        "peakMiB": 27.2188,
+        "bitmapMiB": 5.0829,
+        "p95ms": 34.0556,
+        "rendered": 77.5,
+        "diskHits": 251.25,
+        "writes": 11.0,
+        "memoryHits": 73.0,
+        "packageW": 135.6485,
+        "boardW": 147.6474,
+        "deltaW": 21.7404
+      },
+      "cold": {
+        "fps": 29.6967,
+        "corePercent": 8.280339162692105,
+        "privateMiB": 14.265625,
+        "peakMiB": 28.34375,
+        "bitmapMiB": 5.066234588623047,
+        "p95ms": 34.0513,
+        "rendered": 328.0,
+        "diskHits": 0.0,
+        "writes": 262.0,
+        "memoryHits": 73.0
+      },
+      "coldPower": {
+        "packageW": 132.4446,
+        "boardW": 142.0106
+      }
+    },
+    {
+      "mode": "low60",
+      "submittedFrames": 1800,
+      "visibleFrames": 1776,
+      "refreshHz": 59.9942,
+      "submittedFps": 58.988,
+      "visibleFps": 58.177,
+      "desktopP95ms": 17.643,
+      "submissionP95ms": 2.161,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 58.013,
+          "p95": 17.952
+        },
+        {
+          "cat": "devon",
+          "fps": 58.178,
+          "p95": 17.798
+        },
+        {
+          "cat": "longhair",
+          "fps": 58.174,
+          "p95": 17.687
+        },
+        {
+          "cat": "orange",
+          "fps": 58.181,
+          "p95": 17.113
+        },
+        {
+          "cat": "silver",
+          "fps": 58.342,
+          "p95": 17.846
+        }
+      ],
+      "runs": [
+        {
+          "fps": 58.8552,
+          "corePercent": 9.367880410887725,
+          "privateMiB": 13.45703125,
+          "peakMiB": 28.3515625,
+          "bitmapMiB": 4.612369537353516,
+          "p95ms": 17.3349,
+          "rendered": 243.0,
+          "diskHits": 341.0,
+          "writes": 99.0,
+          "memoryHits": 204.0,
+          "packageW": 132.1709,
+          "boardW": 141.4252,
+          "deltaW": 31.3467
+        },
+        {
+          "fps": 58.7178,
+          "corePercent": 7.489514679448773,
+          "privateMiB": 13.51171875,
+          "peakMiB": 28.26171875,
+          "bitmapMiB": 4.690277099609375,
+          "p95ms": 17.3495,
+          "rendered": 187.0,
+          "diskHits": 393.0,
+          "writes": 48.0,
+          "memoryHits": 206.0,
+          "packageW": 131.2035,
+          "boardW": 108.2441,
+          "deltaW": -5.7125
+        },
+        {
+          "fps": 58.8373,
+          "corePercent": 7.960232551170248,
+          "privateMiB": 13.5390625,
+          "peakMiB": 28.19140625,
+          "bitmapMiB": 4.646141052246094,
+          "p95ms": 17.3831,
+          "rendered": 163.0,
+          "diskHits": 424.0,
+          "writes": 27.0,
+          "memoryHits": 201.0,
+          "packageW": 135.0823,
+          "boardW": 144.6491,
+          "deltaW": -0.0158
+        },
+        {
+          "fps": 58.8353,
+          "corePercent": 7.33568075117371,
+          "privateMiB": 13.51953125,
+          "peakMiB": 28.24609375,
+          "bitmapMiB": 4.675224304199219,
+          "p95ms": 17.3791,
+          "rendered": 147.0,
+          "diskHits": 433.0,
+          "writes": 3.0,
+          "memoryHits": 208.0,
+          "packageW": 134.3722,
+          "boardW": 155.9241,
+          "deltaW": 11.2308
+        }
+      ],
+      "mean": {
+        "fps": 58.8114,
+        "corePercent": 8.0383,
+        "privateMiB": 13.5068,
+        "peakMiB": 28.2627,
+        "bitmapMiB": 4.656,
+        "p95ms": 17.3616,
+        "rendered": 185.0,
+        "diskHits": 397.75,
+        "writes": 44.25,
+        "memoryHits": 204.75,
+        "packageW": 133.2072,
+        "boardW": 137.5606,
+        "deltaW": 9.2123
+      },
+      "cold": {
+        "fps": 58.7959,
+        "corePercent": 15.780095393322465,
+        "privateMiB": 13.72265625,
+        "peakMiB": 28.48046875,
+        "bitmapMiB": 4.831939697265625,
+        "p95ms": 17.4103,
+        "rendered": 576.0,
+        "diskHits": 6.0,
+        "writes": 434.0,
+        "memoryHits": 205.0
+      },
+      "coldPower": {
+        "packageW": 132.0526,
+        "boardW": 143.2311
+      }
+    },
+    {
+      "mode": "60",
+      "submittedFrames": 1800,
+      "visibleFrames": 1769,
+      "refreshHz": 59.9941,
+      "submittedFps": 58.946,
+      "visibleFps": 58.559,
+      "desktopP95ms": 19.053,
+      "submissionP95ms": 2.503,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 58.841,
+          "p95": 18.099
+        },
+        {
+          "cat": "devon",
+          "fps": 58.343,
+          "p95": 19.318
+        },
+        {
+          "cat": "longhair",
+          "fps": 58.243,
+          "p95": 19.596
+        },
+        {
+          "cat": "orange",
+          "fps": 58.51,
+          "p95": 18.636
+        },
+        {
+          "cat": "silver",
+          "fps": 58.84,
+          "p95": 19.113
+        }
+      ],
+      "runs": [
+        {
+          "fps": 58.8409,
+          "corePercent": 13.424075924075924,
+          "privateMiB": 8.75390625,
+          "peakMiB": 22.65234375,
+          "bitmapMiB": 0.5910263061523438,
+          "p95ms": 17.3435,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 167.0,
+          "packageW": 132.6928,
+          "boardW": 142.3262,
+          "deltaW": 32.7696
+        },
+        {
+          "fps": 58.8273,
+          "corePercent": 14.201190523750551,
+          "privateMiB": 9.23046875,
+          "peakMiB": 22.66796875,
+          "bitmapMiB": 0.5910263061523438,
+          "p95ms": 17.3604,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 167.0,
+          "packageW": 140.8813,
+          "boardW": 141.6537,
+          "deltaW": 37.3749
+        },
+        {
+          "fps": 58.8417,
+          "corePercent": 14.98516468695991,
+          "privateMiB": 9.0078125,
+          "peakMiB": 22.578125,
+          "bitmapMiB": 0.5910263061523438,
+          "p95ms": 17.3643,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 166.0,
+          "packageW": 139.1368,
+          "boardW": 143.9029,
+          "deltaW": 3.2925
+        },
+        {
+          "fps": 58.8591,
+          "corePercent": 14.6773726128971,
+          "privateMiB": 8.9375,
+          "peakMiB": 22.4140625,
+          "bitmapMiB": 0.5915374755859375,
+          "p95ms": 17.3865,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 167.0,
+          "packageW": 136.6298,
+          "boardW": 153.9331,
+          "deltaW": 11.4974
+        }
+      ],
+      "mean": {
+        "fps": 58.8423,
+        "corePercent": 14.322,
+        "privateMiB": 8.9824,
+        "peakMiB": 22.5781,
+        "bitmapMiB": 0.5912,
+        "p95ms": 17.3637,
+        "rendered": 621.0,
+        "diskHits": 0.0,
+        "writes": 0.0,
+        "memoryHits": 166.75,
+        "packageW": 137.3352,
+        "boardW": 145.454,
+        "deltaW": 21.2336
+      }
+    },
+    {
+      "mode": "120",
+      "submittedFrames": 3600,
+      "visibleFrames": 1843,
+      "refreshHz": 59.9942,
+      "submittedFps": 115.655,
+      "visibleFps": 59.091,
+      "desktopP95ms": 11.573,
+      "submissionP95ms": 3.179,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 58.714,
+          "p95": 11.219
+        },
+        {
+          "cat": "devon",
+          "fps": 58.379,
+          "p95": 12.0
+        },
+        {
+          "cat": "longhair",
+          "fps": 59.991,
+          "p95": 11.779
+        },
+        {
+          "cat": "orange",
+          "fps": 59.025,
+          "p95": 11.315
+        },
+        {
+          "cat": "silver",
+          "fps": 59.346,
+          "p95": 11.62
+        }
+      ],
+      "runs": [
+        {
+          "fps": 103.144,
+          "corePercent": 39.8222959601815,
+          "privateMiB": 71.26953125,
+          "peakMiB": 67.56640625,
+          "bitmapMiB": 0.0,
+          "p95ms": 15.8428,
+          "rendered": 1385.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 0.0,
+          "packageW": 137.0252,
+          "boardW": 141.6323,
+          "deltaW": 36.4081
+        },
+        {
+          "fps": 103.96,
+          "corePercent": 45.451528419200706,
+          "privateMiB": 71.33984375,
+          "peakMiB": 69.53515625,
+          "bitmapMiB": 0.0,
+          "p95ms": 15.4773,
+          "rendered": 1399.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 0.0,
+          "packageW": 142.32,
+          "boardW": 134.417,
+          "deltaW": 31.5769
+        },
+        {
+          "fps": 104.029,
+          "corePercent": 46.84314666027102,
+          "privateMiB": 70.38671875,
+          "peakMiB": 69.796875,
+          "bitmapMiB": 0.0,
+          "p95ms": 15.2686,
+          "rendered": 1401.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 0.0,
+          "packageW": 136.503,
+          "boardW": 146.5559,
+          "deltaW": 3.3117
+        },
+        {
+          "fps": 105.88,
+          "corePercent": 47.95968765934473,
+          "privateMiB": 71.01171875,
+          "peakMiB": 66.11328125,
+          "bitmapMiB": 0.0,
+          "p95ms": 14.6609,
+          "rendered": 1427.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 0.0,
+          "packageW": 137.2063,
+          "boardW": 155.1085,
+          "deltaW": 13.2493
+        }
+      ],
+      "mean": {
+        "fps": 104.2532,
+        "corePercent": 45.0192,
+        "privateMiB": 71.002,
+        "peakMiB": 68.2529,
+        "bitmapMiB": 0.0,
+        "p95ms": 15.3124,
+        "rendered": 1403.0,
+        "diskHits": 0.0,
+        "writes": 0.0,
+        "memoryHits": 0.0,
+        "packageW": 138.2636,
+        "boardW": 144.4284,
+        "deltaW": 21.1365
+      }
+    }
+  ]
+}
+;
+const by=id=>document.getElementById(id), fmt=(n,d=2)=>n.toFixed(d), all=data.modes;
+const names=['低功耗 30','低功耗 60','普通 60','高帧率 120'];
+const table=(id,heads,rows)=>by(id).innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+by('cards').innerHTML=[['五猫完整包',fmt(data.zipBytes/1048576)+' MiB'],['低功耗 60 · 单核用量降幅',fmt(100*(1-all[1].mean.corePercent/all[2].mean.corePercent),1)+'%'],['高帧率 · 桌面 P95',fmt(all[3].desktopP95ms)+' ms']].map(([s,n])=>'<div>'+s+'<b>'+n+'</b></div>').join('');
+function desktop(){
+ const filter=by('breed').value;
+ table('desktop',filter?['档位','桌面 FPS','桌面 P95']:['档位','提交 FPS','桌面 FPS','提交 P95','桌面 P95'],all.map((r,i)=>{
+   const b=r.breeds.find(x=>x.cat===filter);
+   return b?[names[i],fmt(b.fps),fmt(b.p95)+' ms']:[names[i],fmt(r.submittedFps),fmt(r.visibleFps),fmt(r.submissionP95ms)+' ms',fmt(r.desktopP95ms)+' ms'];
+ }));
+}
+function mixed(cold){
+ by('warm').setAttribute('aria-pressed',String(!cold));by('cold').setAttribute('aria-pressed',String(cold));
+ const a=all.map(r=>cold&&r.cold||r.mean), peak=Math.max(...a.map(x=>x.corePercent));
+ by('bars').innerHTML=a.map((x,i)=>'<div class="line"><span>'+names[i]+'</span><div class="track"><div class="bar" style="width:'+x.corePercent/peak*100+'%"></div></div><b>'+fmt(x.corePercent)+'%</b></div>').join('');
+ table('mixed',['档位','程序 FPS','CPU 单核','私有内存','峰值工作集','磁盘命中次数'],a.map((x,i)=>[names[i],fmt(x.fps),fmt(x.corePercent)+'%',fmt(x.privateMiB)+' MiB',fmt(x.peakMiB)+' MiB',fmt(x.diskHits,0)]));
+}
+const total=w=>w.packageW+w.boardW, stats=(n,w)=>[n,fmt(w.packageW),fmt(w.boardW),fmt(total(w))];
+const baseline=data.idle.slice(1), avg=k=>baseline.reduce((s,w)=>s+w[k],0)/baseline.length;
+table('power',['四轮均值','CPU 封装 W','显卡 W','两项合计 W'],[stats('背景均值',{packageW:avg('packageW'),boardW:avg('boardW')}),...all.map((r,i)=>stats(names[i],r.mean))]);
+table('rounds',['合计 W','第 1 轮','第 2 轮','第 3 轮','第 4 轮'],[['测前背景',...baseline.slice(0,4).map(w=>fmt(total(w)))],...all.map((r,i)=>[names[i],...r.runs.map(w=>fmt(total(w)))]),['测后背景',...baseline.slice(1).map(w=>fmt(total(w)))]]);
+by('digest').textContent=data.zipSha256;by('breed').onchange=desktop;by('cold').onclick=()=>mixed(true);by('warm').onclick=()=>mixed(false);
+desktop();mixed(false);
+</script></html>

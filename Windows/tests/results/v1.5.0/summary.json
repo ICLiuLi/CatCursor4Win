@@ -1,0 +1,59 @@
+{
+  "version": "1.5.0",
+  "exeSha256": "36DF3ED0B7D8798D7D429EAF4C2DCCD9CBAF15F7E8B9E1E854DEBE9F1AC09156",
+  "zipSha256": "4B68C15EC401359BDA99442349E8C8DE2ACE93C9A32DB13C17E82D5D320154BD",
+  "exeBytes": 4687360,
+  "zipBytes": 3363508,
+  "pixelRecordSha256": "DB6961E8E83749951CF630541FB3321809912F5724D62122D8A0BF9942DE975D",
+  "testedUtc": "2026-12-31T09:20:39Z",
+  "cpu": "AMD Ryzen 9 9950X 16-Core Processor            ",
+  "windows": "10.0.26200.0",
+  "compiler": "LLVM-MinGW 20261215",
+  "desktopCapture": "E_ACCESSDENIED (0x80070005)",
+  "modes": [
+    {
+      "mode": "low30",
+      "fps": 29.7351,
+      "p95": 33.9252,
+      "maximum": 34.6943,
+      "cpu": 2.9623,
+      "privateMiB": 13.4863,
+      "workingMiB": 26.3047,
+      "cacheHits": 246.0,
+      "writes": 17.5
+    },
+    {
+      "mode": "low60",
+      "fps": 59.0401,
+      "p95": 17.2568,
+      "maximum": 17.6377,
+      "cpu": 5.073,
+      "privateMiB": 12.9414,
+      "workingMiB": 27.2773,
+      "cacheHits": 426.0,
+      "writes": 17.5
+    },
+    {
+      "mode": "60",
+      "fps": 59.0331,
+      "p95": 17.2207,
+      "maximum": 17.9376,
+      "cpu": 9.7545,
+      "privateMiB": 8.8964,
+      "workingMiB": 21.5683,
+      "cacheHits": 0.0,
+      "writes": 0.0
+    },
+    {
+      "mode": "120",
+      "fps": 116.2675,
+      "p95": 8.8544,
+      "maximum": 9.4038,
+      "cpu": 18.6587,
+      "privateMiB": 8.7402,
+      "workingMiB": 21.584,
+      "cacheHits": 0.0,
+      "writes": 0.0
+    }
+  ]
+}

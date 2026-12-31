@@ -1,0 +1,71 @@
+{
+  "exeBytes": 2095104,
+  "zipBytes": 1109615,
+  "exeSha256": "EAA22C26C935184898BB9715D63996ABEF11C8559BD12F15E493761651AF7D33",
+  "desktop": [
+    {
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 2.103,
+      "submissionsPerSec": 58.86,
+      "visiblePerSec": 58.677,
+      "submitP95Ms": 3.122,
+      "desktopP95Ms": 20.875,
+      "visibleFrames": 358,
+      "submittedFrames": 360,
+      "mixedFps": 58.7889,
+      "mixedCpuCores": 0.175,
+      "mixedPrivateMiB": 7.34,
+      "mixedPeakWorkingMiB": 19.84,
+      "mixedBitmapMiB": 0.606
+    },
+    {
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.978,
+      "submissionsPerSec": 115.445,
+      "visiblePerSec": 59.998,
+      "submitP95Ms": 3.057,
+      "desktopP95Ms": 12.979,
+      "visibleFrames": 375,
+      "submittedFrames": 720,
+      "mixedFps": 115.09,
+      "mixedCpuCores": 0.3437,
+      "mixedPrivateMiB": 8.055,
+      "mixedPeakWorkingMiB": 19.707,
+      "mixedBitmapMiB": 0.606
+    }
+  ],
+  "scale": [
+    {
+      "pixelsPerUnit": 0.78,
+      "frames": 240,
+      "drawMs": 1.979,
+      "p95Ms": 2.311
+    },
+    {
+      "pixelsPerUnit": 1.16,
+      "frames": 240,
+      "drawMs": 2.316,
+      "p95Ms": 2.788
+    },
+    {
+      "pixelsPerUnit": 1.56,
+      "frames": 240,
+      "drawMs": 2.673,
+      "p95Ms": 3.22
+    },
+    {
+      "pixelsPerUnit": 2.32,
+      "frames": 240,
+      "drawMs": 3.747,
+      "p95Ms": 4.535
+    },
+    {
+      "pixelsPerUnit": 3.48,
+      "frames": 240,
+      "drawMs": 11.51,
+      "p95Ms": 14.178
+    }
+  ]
+}

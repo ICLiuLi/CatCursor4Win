@@ -1,0 +1,67 @@
+param([string]$Directory="$PSScriptRoot/../../../../dist/native-realtime-full")
+$ErrorActionPreference='Stop'
+function Get-Percentile95($Samples){
+    $ordered=@($Samples|Sort-Object)
+    if(!$ordered.Count){throw 'No samples'}
+    [Math]::Round($ordered[[int][Math]::Ceiling($ordered.Count*.95)-1],3)
+}
+function Read-Counters($Path){
+    $fields=(Get-Content $Path -Raw).Trim() -split '\s+'
+    $values=@{}
+    for($i=0;$i -lt $fields.Length;$i+=2){$values[$fields[$i]]=[double]$fields[$i+1]}
+    return $values
+}
+$trials=Import-Csv "$Directory/desktop.csv"
+$frames=Import-Csv "$Directory/frames.csv"
+$results=foreach($breed in 'black','orange','silver','devon','longhair'){
+  foreach($hz in 60,120){
+    $runs=@($trials|Where-Object {$_.mode -eq $breed -and $_.hz -eq $hz})
+    $rows=@($frames|Where-Object {$_.mode -eq $breed -and $_.hz -eq $hz})
+    $seen=@($rows|Where-Object desktopMs -ne '')
+    $submitted=@($rows|Where-Object submittedMs -ne '')
+    $duration=($runs|Measure-Object seconds -Sum).Sum
+    # A final present can land after the submission timer stops. Measure
+    # intervals between the first and last observed desktop frames per run.
+    $visibleMs=0
+    foreach($run in $runs){
+        $sample=@($seen|Where-Object repeat -eq $run.repeat)
+        if($sample.Count -lt 2){throw 'Missing desktop timestamps'}
+        $visibleMs+=[double]$sample[-1].desktopMs-[double]$sample[0].desktopMs
+    }
+    if($runs.Count -ne 2 -or $rows.Count -ne $hz*6 -or $submitted.Count -ne $rows.Count -or
+        $seen.Count -ne ($runs|Measure-Object desktop -Sum).Sum){throw "Incomplete desktop trace $hz"}
+    $app=Read-Counters "$Directory/benchmark-$hz.txt"
+    if($app.render_native_frames -ne $app.render_completed -or !$app.render_completed -or $app.render_gpu_frames){throw 'Wrong render backend'}
+    [ordered]@{
+        breed=$breed
+        target=$hz
+        refreshHz=[Math]::Round([double]$runs[0].refreshHz,3)
+        drawMs=[Math]::Round(($runs|Measure-Object renderMeanMs -Average).Average,3)
+        submissionsPerSec=[Math]::Round($submitted.Count/$duration,3)
+        visiblePerSec=[Math]::Round(($seen.Count-$runs.Count)*1000/$visibleMs,3)
+        submitP95Ms=Get-Percentile95 ($submitted|ForEach-Object {[double]$_.submittedMs-[double]$_.requestedMs})
+        desktopP95Ms=Get-Percentile95 ($seen|ForEach-Object {[double]$_.desktopMs-[double]$_.requestedMs})
+        visibleFrames=$seen.Count
+        submittedFrames=$submitted.Count
+    }
+  }
+}
+$mixed=foreach($hz in 60,120){
+    $app=Read-Counters "$Directory/benchmark-$hz.txt"
+    [ordered]@{
+        target=$hz
+        mixedFps=$app.fps
+        mixedCpuCores=[Math]::Round($app.process_cpu_ms/$app.seconds/1000,4)
+        mixedPrivateMiB=[Math]::Round($app.process_private_bytes/1MB,3)
+        mixedPeakWorkingMiB=[Math]::Round($app.process_peak_working_bytes/1MB,3)
+        mixedBitmapMiB=[Math]::Round($app.bitmap_cache_bytes/1MB,3)
+    }
+}
+$exe="$Directory/CatCursor.exe"
+[ordered]@{
+    exeBytes=(Get-Item $exe).Length
+    zipBytes=(Get-Item "$Directory/CatCursor-Windows-x64-Full.zip").Length
+    exeSha256=(Get-FileHash $exe).Hash
+    desktop=$results
+    mixed=$mixed
+}|ConvertTo-Json -Depth 5|Tee-Object -FilePath "$Directory/summary.json"

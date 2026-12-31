@@ -1,0 +1,4 @@
+frames 388 peak 3 mean 0.0515747 worst_frame_mean 0.327775
+frames 388 peak 3 mean 0.0515747 worst_frame_mean 0.327775
+frames 388 peak 3 mean 0.0515747 worst_frame_mean 0.327775
+frames 388 peak 3 mean 0.0515747 worst_frame_mean 0.327775

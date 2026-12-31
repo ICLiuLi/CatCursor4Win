@@ -1,0 +1,13 @@
+phase,calls,ms,usPerCall,textureBytes
+pose,25382,173.373,6.83053,0
+shadow,25382,2794.74,110.107,0
+contour,25382,12746.1,502.17,0
+coat,25382,7116.81,280.388,0
+fill,25382,2179.73,85.8772,0
+features,25382,5014.18,197.549,0
+yarn,32,4.2758,133.619,0
+upload,0,0,0,0
+dispatch,0,0,0,0
+composite,0,0,0,0
+present,0,0,0,0
+position,0,0,0,0

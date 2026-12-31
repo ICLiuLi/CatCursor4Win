@@ -1,0 +1,12 @@
+Testing black
+Playback passed, 21 states
+Testing orange
+Playback passed, 21 states
+Testing silver
+Playback passed, 22 states
+Testing devon
+Playback passed, 23 states
+Testing longhair
+Playback passed, 22 states
+PASS 178 clips, 23939 frame IDs, yarn, scale, switching and cache tests
+ render_requests 25414 render_completed 25414 render_total_ms 37051.5 render_gpu_frames 0 render_native_frames 25414 render_worker_cpu_ms 0 render_worker_private_bytes 0 process_cpu_ms 47015.6 process_peak_working_bytes 39895040 process_private_bytes 13148160

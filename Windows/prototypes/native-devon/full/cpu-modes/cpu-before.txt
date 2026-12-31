@@ -1,0 +1,1 @@
+ render_requests 25414 render_completed 25414 render_total_ms 37615.7 render_gpu_frames 0 render_native_frames 25414 render_worker_cpu_ms 0 render_worker_private_bytes 0 process_cpu_ms 38000 process_peak_working_bytes 28590080 process_private_bytes 12754944

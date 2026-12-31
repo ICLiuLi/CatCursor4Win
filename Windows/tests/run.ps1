@@ -25,8 +25,8 @@ $BuildDirectory = [IO.Path]::GetFullPath($BuildDirectory)
 
 if (!$UseExistingBuilds) {
     if ($LlvmBin) { throw 'Supply existing LLVM builds with -UseExistingBuilds.' }
-    & (Join-Path $windows 'build.ps1') -Package Both
-    & (Join-Path $windows 'build.ps1') -Package Both -Meowse -ReuseFrames
+    & (Join-Path $windows 'build-legacy.ps1') -Package Both
+    & (Join-Path $windows 'build-legacy.ps1') -Package Both -Meowse -ReuseFrames
     $ReleaseDirectory = $dist
 }
 

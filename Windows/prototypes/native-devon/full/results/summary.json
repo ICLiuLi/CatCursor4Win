@@ -1,0 +1,145 @@
+{
+  "exeBytes": 4563456,
+  "zipBytes": 3310827,
+  "exeSha256": "9A3BEA835514453C09C2ADCC4D0F21999B689DE34FA63F9AE3E003A6E84A01E5",
+  "desktop": [
+    {
+      "breed": "black",
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 1.09,
+      "submissionsPerSec": 58.928,
+      "visiblePerSec": 58.673,
+      "submitP95Ms": 1.947,
+      "desktopP95Ms": 19.846,
+      "visibleFrames": 358,
+      "submittedFrames": 360
+    },
+    {
+      "breed": "black",
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.09,
+      "submissionsPerSec": 115.482,
+      "visiblePerSec": 60.001,
+      "submitP95Ms": 1.974,
+      "desktopP95Ms": 11.902,
+      "visibleFrames": 375,
+      "submittedFrames": 720
+    },
+    {
+      "breed": "orange",
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 1.235,
+      "submissionsPerSec": 58.915,
+      "visiblePerSec": 59.012,
+      "submitP95Ms": 2.073,
+      "desktopP95Ms": 19.902,
+      "visibleFrames": 360,
+      "submittedFrames": 360
+    },
+    {
+      "breed": "orange",
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.208,
+      "submissionsPerSec": 115.51,
+      "visiblePerSec": 60.004,
+      "submitP95Ms": 2.038,
+      "desktopP95Ms": 12.195,
+      "visibleFrames": 376,
+      "submittedFrames": 720
+    },
+    {
+      "breed": "silver",
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 1.624,
+      "submissionsPerSec": 58.88,
+      "visiblePerSec": 57.865,
+      "submitP95Ms": 2.505,
+      "desktopP95Ms": 20.16,
+      "visibleFrames": 353,
+      "submittedFrames": 360
+    },
+    {
+      "breed": "silver",
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.604,
+      "submissionsPerSec": 115.387,
+      "visiblePerSec": 59.834,
+      "submitP95Ms": 2.535,
+      "desktopP95Ms": 12.752,
+      "visibleFrames": 375,
+      "submittedFrames": 720
+    },
+    {
+      "breed": "devon",
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 2.168,
+      "submissionsPerSec": 58.915,
+      "visiblePerSec": 57.874,
+      "submitP95Ms": 3.054,
+      "desktopP95Ms": 20.675,
+      "visibleFrames": 353,
+      "submittedFrames": 360
+    },
+    {
+      "breed": "devon",
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.951,
+      "submissionsPerSec": 115.573,
+      "visiblePerSec": 59.66,
+      "submitP95Ms": 2.919,
+      "desktopP95Ms": 13.309,
+      "visibleFrames": 374,
+      "submittedFrames": 720
+    },
+    {
+      "breed": "longhair",
+      "target": 60,
+      "refreshHz": 59.994,
+      "drawMs": 1.779,
+      "submissionsPerSec": 58.884,
+      "visiblePerSec": 58.346,
+      "submitP95Ms": 2.715,
+      "desktopP95Ms": 20.403,
+      "visibleFrames": 356,
+      "submittedFrames": 360
+    },
+    {
+      "breed": "longhair",
+      "target": 120,
+      "refreshHz": 59.994,
+      "drawMs": 1.683,
+      "submissionsPerSec": 115.575,
+      "visiblePerSec": 59.837,
+      "submitP95Ms": 2.561,
+      "desktopP95Ms": 12.351,
+      "visibleFrames": 374,
+      "submittedFrames": 720
+    }
+  ],
+  "mixed": [
+    {
+      "target": 60,
+      "mixedFps": 58.8797,
+      "mixedCpuCores": 0.1359,
+      "mixedPrivateMiB": 8.238,
+      "mixedPeakWorkingMiB": 21.469,
+      "mixedBitmapMiB": 0.299
+    },
+    {
+      "target": 120,
+      "mixedFps": 115.295,
+      "mixedCpuCores": 0.2234,
+      "mixedPrivateMiB": 8.453,
+      "mixedPeakWorkingMiB": 21.105,
+      "mixedBitmapMiB": 0.3
+    }
+  ]
+}

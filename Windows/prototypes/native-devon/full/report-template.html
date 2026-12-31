@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>猫猫光标 · 纯 CPU 渲染实测</title>
+<style>
+*{box-sizing:border-box}body{background:#f4f5f7;color:#263449;font:15px/1.7 "Segoe UI","Microsoft YaHei",sans-serif;margin:auto;padding:32px 4%;max-width:1150px;font-variant-numeric:tabular-nums}
+h1{font-size:clamp(24px,4vw,35px);letter-spacing:-.03em;margin:4px 0} h2{font-size:19px;margin:0 0 8px}
+p{margin:6px 0}small,footer,.meta{font-size:13px;color:#576780}header small{color:#007761;letter-spacing:.08em}
+section{border:1px solid #e0e4eb;border-radius:17px;background:white;padding:22px 26px;margin:18px 0}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:14px;margin-top:18px}
+.cards div{padding:16px 20px;background:#17344b;color:#fff;border-radius:15px}
+.cards b{display:block;font-size:27px;font-weight:600;color:#bcefe1;line-height:1.5}
+.row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px}
+select,button{font:inherit;color:inherit;border:1px solid #ced6de;border-radius:9px;background:#fff;padding:5px 12px;cursor:pointer}
+button[aria-pressed=true]{color:#fff;background:#116458;border-color:#116458}
+.scroll{overflow:auto}table{border-collapse:collapse;width:100%;white-space:nowrap;margin:10px 0}
+th,td{padding:9px 10px;text-align:right;border-bottom:1px solid #edf0f4}
+th{font-size:13px;font-weight:500;color:#56687d}
+th:first-child,td:first-child{text-align:left;padding-left:0}td:first-child{font-weight:600}
+tbody tr:last-child td{border:none}
+.line{display:grid;grid-template-columns:134px auto 76px;gap:14px;align-items:center;margin:14px 0}
+.track{background:#f1f3f6;border-radius:8px;overflow:hidden}.bar{background:#147c68;height:13px;border-radius:8px}
+.line b{text-align:right}.note{background:#fff5da;padding:12px 16px;border-radius:10px;color:#704709}
+summary{cursor:pointer;font-weight:600}code{overflow-wrap:anywhere}
+@media(max-width:620px){body{padding:20px 10px}section{padding:16px}.line{grid-template-columns:95px auto 63px;gap:8px;font-size:13px}.cards{grid-template-columns:1fr 1fr}.cards div{padding:10px}.cards b{font-size:22px}}
+</style>
+<header><small>CATCURSOR　 /　WINDOWS x64　 /　<span id="version"></span></small>
+<h1>四档纯 CPU 渲染实测</h1><p class="meta">Ryzen 9 9950X　·　GeForce RTX 5080　·　3840 × 2160　·　60 Hz</p></header>
+<main>
+<div id="cards" class="cards"></div>
+<p id="summary"></p>
+<section><div class="row"><h2>桌面实际显示</h2><select id="breed" aria-label="选择猫咪"><option value="">五只猫汇总</option>
+<option value="black">黑猫</option><option value="orange">橘猫</option><option value="silver">银渐层</option><option value="devon">三花德文</option><option value="longhair">矮脚英长</option></select></div>
+<div id="desktop"></div><small>每只猫连续跑动转向两轮，每轮约 3 秒。通过 DXGI 在桌面读取帧标记。桌面延迟从请求绘制算到合成后看到该帧，仅统计可见帧，不含物理面板响应。帧间隔反映相邻可见画面之间的等待时间。P95 表示 95% 的样本不超过表中数值。测试强制请求 120 FPS，实际使用时会跟随屏幕刷新率，最高 120 FPS。</small></section>
+<section><div class="row"><h2>完整程序开销</h2><div><button id="warm" aria-pressed="true">已有缓存</button> <button id="cold" aria-pressed="false">首次生成</button></div></div>
+<div id="bars"></div><div id="mixed"></div>
+<small>独立运行打包的 EXE，10 秒内轮换五只猫，包含转向、拖动和打滚。CPU 按一个逻辑核心折算，私有内存取结束值，均只计应用进程。已有缓存各测四轮。两个低功耗档另在空目录各测一次，普通与高帧率档保持四轮均值。低功耗 30 和 60 FPS 使用同一份缓存。</small></section>
+<section><h2>桌面合成开销</h2><div id="dwm"></div>
+<small>四档均由 CPU 绘制。Windows 桌面窗口管理器（DWM）仍会用显卡合成所有窗口。CPU 以一个逻辑核心为 100%，GPU 按进程中最忙的引擎统计，未检测到应用 GPU 引擎时记为 0。DWM 数值包含其他窗口的开销。</small></section>
+<section><h2>传感器功耗</h2><p class="note" id="noise"></p>
+<div id="power"></div>
+<details><summary>首次生成动作缓存</summary><div id="firstPower"></div><small>每档从空目录启动，单测一轮。后两档无需生成磁盘缓存。</small></details>
+<details><summary>展开每轮读数</summary><div id="rounds"></div></details>
+<small>功耗测试保留实际桌面合成，关闭额外的桌面采集器。每秒读取一次 Windows RAPL 和 NVIDIA NVML，各模式轮换顺序。每轮前后各采 10 秒未运行额外测试程序时的背景值。冷启动测试与预热不参与均值。</small></section>
+</main>
+<footer>ZIP SHA-256　<code id="digest"></code></footer>
+<script>
+const data=/*RESULTS*/null;
+const by=id=>document.getElementById(id), fmt=(n,d=2)=>n.toFixed(d), all=data.modes;
+by('version').textContent='v'+data.version;
+const names=['低功耗 30 帧','低功耗 60 帧','普通 60 帧','高帧率 120 帧'];
+const table=(id,heads,rows)=>by(id).innerHTML='<div class="scroll"><table><thead><tr>'+heads.map(x=>'<th>'+x+'</th>').join('')+'</tr></thead><tbody>'+rows.map(row=>'<tr>'+row.map(x=>'<td>'+x+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+by('cards').innerHTML=[['五猫完整包',fmt(data.zipBytes/1048576)+' MiB'],['低功耗 60 · 单核用量降幅',fmt(100*(1-all[1].mean.corePercent/all[2].mean.corePercent),1)+'%'],['高帧率 · 桌面 P95',fmt(all[3].desktopP95ms)+' ms']].map(([s,n])=>'<div>'+s+'<b>'+n+'</b></div>').join('');
+by('summary').textContent='缓存就绪后，低功耗 60 和普通 60 在桌面上分别显示 '+fmt(all[1].visibleFps,1)+' 和 '+fmt(all[2].visibleFps,1)+' FPS。高帧率模式每秒提交 '+fmt(all[3].submittedFps,1)+' 帧，这台显示器上每秒能看到 '+fmt(all[3].visibleFps,1)+' 个不同的画面。';
+function desktop(){
+ const filter=by('breed').value;
+ table('desktop',filter?['档位','桌面 FPS','桌面延迟 P95']:['档位','提交 FPS','桌面 FPS','提交 P95','桌面延迟 P95','帧间隔 P95'],all.map((r,i)=>{
+   const b=r.breeds.find(x=>x.cat===filter);
+   return b?[names[i],fmt(b.fps),fmt(b.p95)+' ms']:[names[i],fmt(r.submittedFps),fmt(r.visibleFps),fmt(r.submissionP95ms)+' ms',fmt(r.desktopP95ms)+' ms',fmt(r.visibleGapP95ms)+' ms'];
+ }));
+}
+function mixed(cold){
+ by('warm').setAttribute('aria-pressed',String(!cold));by('cold').setAttribute('aria-pressed',String(cold));
+ const a=all.map(r=>cold&&r.cold||r.mean), peak=Math.max(...a.map(x=>x.corePercent));
+ by('bars').innerHTML=a.map((x,i)=>'<div class="line"><span>'+names[i]+'</span><div class="track"><div class="bar" style="width:'+x.corePercent/peak*100+'%"></div></div><b>'+fmt(x.corePercent)+'%</b></div>').join('');
+ table('mixed',['档位','程序 FPS','CPU 单核','私有内存','峰值工作集','磁盘命中次数'],a.map((x,i)=>[names[i],fmt(x.fps),fmt(x.corePercent)+'%',fmt(x.privateMiB)+' MiB',fmt(x.peakMiB)+' MiB',fmt(x.diskHits,0)]));
+}
+const total=w=>w.packageW+w.boardW, stats=(n,w)=>[n,fmt(w.packageW),fmt(w.boardW),fmt(total(w))];
+const baseline=data.idle.slice(1), avg=k=>baseline.reduce((s,w)=>s+w[k],0)/baseline.length;
+const percent=n=>fmt(n)+'%';
+table('dwm',['四轮均值','应用 CPU','应用 GPU','DWM CPU','DWM GPU'],[
+ ['背景均值','—','—',percent(avg('dwmCorePercent')),percent(avg('dwmEnginePercent'))],
+ ...all.map(({mean:m},i)=>[names[i],percent(m.corePercent),percent(m.appEnginePercent),percent(m.dwmCorePercent),percent(m.dwmEnginePercent)])
+]);
+const bg=baseline.map(total);
+by('noise').textContent='未运行测试包时，CPU 封装与显卡合计功耗在 '+fmt(Math.min(...bg),1)+' 至 '+fmt(Math.max(...bg),1)+' W 之间波动。传感器读数包含桌面合成和其他进程，无法从中单独算出猫猫光标的耗电量。';
+table('power',['四轮均值','CPU 封装 W','显卡 W','两项合计 W'],[stats('背景均值',{packageW:avg('packageW'),boardW:avg('boardW')}),...all.map((r,i)=>stats(names[i],r.mean))]);
+table('firstPower',['首次生成','CPU 封装 W','显卡 W','两项合计 W'],all.slice(0,2).map((r,i)=>stats(names[i],r.coldPower)));
+table('rounds',['合计 W','第 1 轮','第 2 轮','第 3 轮','第 4 轮'],[['测前背景',...baseline.slice(0,4).map(w=>fmt(total(w)))],...all.map((r,i)=>[names[i],...r.runs.map(w=>fmt(total(w)))]),['测后背景',...baseline.slice(1).map(w=>fmt(total(w)))]]);
+by('digest').textContent=data.zipSha256;by('breed').onchange=desktop;by('cold').onclick=()=>mixed(true);by('warm').onclick=()=>mixed(false);
+desktop();mixed(false);
+</script></html>

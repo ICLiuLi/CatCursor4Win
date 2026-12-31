@@ -36,10 +36,13 @@ inline constexpr wchar_t renamedReadyFlag[]=L"--update-renamed";
 inline constexpr wchar_t localFlag[]=L"--local-target";
 inline constexpr wchar_t createFlag[]=L"--create-target";
 inline constexpr wchar_t startupFlag[]=L"--enable-startup";
+inline constexpr wchar_t lowPower30Flag[]=L"--enable-low-power-30";
+inline constexpr wchar_t lowPowerFlag[]=L"--enable-low-power";
 inline constexpr wchar_t rememberFlag[]=L"--remember-installation";
 
 struct InstallOptions {
     bool local=false,create=false,rename=false,enableStartup=false,remember=false;
+    int lowFps=0;
 };
 
 inline std::wstring stagePath(const std::wstring& target){

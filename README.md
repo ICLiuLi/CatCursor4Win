@@ -1,123 +1,110 @@
-<p align="center"><img src="Assets/MeowseIcon.png" width="88" alt="三花德文跳起来扑红点"></p>
-<h1 align="center">Meowse · 猫猫光标</h1>
-
+<p align="center"><img src="Assets/MeowseIcon.png" width="88" alt="猫猫光标图标"></p>
+<h1 align="center">猫猫光标 · Meowse</h1>
 <p align="center">一只会追着光标跑的桌面小猫</p>
-<p align="center"><a href="#下载安装">下载 Windows 版</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可证</a></p>
-<p align="center"><img src="Assets/preview/chase-roll-yarn.gif" width="620" alt="银渐层追着红点打滚，转身推着毛线球往回走"></p>
+<p align="center"><a href="https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip">Windows 下载</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可证</a></p>
+<p align="center"><img src="Assets/preview/chase-roll-yarn.gif" width="620" alt="银渐层追红点、打滚和推毛线球"></p>
+
+## 五只猫，约 3.2 MiB
+
+v1.5.0 用原生 C++ 实时绘制小猫，包里只带姿势数据和绘制程序。五只猫装在同一个下载包里，比 v1.4.3 的五猫包小约 **99%**。追鼠标时会顺着移动方向连续转身。
+
+同一批约 2.5 万次绘制，优化后的 CPU 渲染耗时减少约 **19%**，逐帧像素校验一致。缓存就绪后，低功耗 60 帧档比普通档少用约 **40%** 的应用 CPU 时间。在 60 Hz 测试机上，强制以 120 帧上限提交时，桌面可见延迟 P95 从普通档的 19.7 ms 降到 12.2 ms。测量条件与逐帧数据见[性能报告](PERFORMANCE.md)。
 
 ## 下载安装
 
-支持 **Windows 10 2004 及以上和 Windows 11（x64）**。
+支持 **Windows 10 2004 及以上、Windows 11（x64）**。下载后解压，双击 `CatCursor.exe`。也可以直接在 ZIP 里双击试用。从旧版升级会沿用小猫、不透明度和紧密跟随等设置。
 
-| 下载 | 可选猫咪 | 大小 |
-| --- | --- | ---: |
-| [精简版](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64.zip) | 黑猫、橘猫 | 约 112 MB |
-| [完整版](https://github.com/ICLiuLi/CatCursor4Win/releases/latest/download/CatCursor-Windows-x64-Full.zip) | 五只猫，含银渐层、三花德文和蓝灰英长 | 约 378 MB |
+想开机就见到小猫，在托盘勾选「开机自启动」并选择安装目录。低功耗模式同样需要安装，首次开启会提示所需的缓存空间。
 
-双击 ZIP 里的 `CatCursor.exe` 就能试用，也可以先解压再运行。找不到托盘里的小猫时，展开任务栏的隐藏图标看看。
+## 选一只小猫
 
-使用精简版时，可以在托盘选 **「更新为完整包」**，原来的设置会保留。
+<p align="center"><img src="Assets/preview/five-cats.png" width="620" alt="黑猫、橘猫、银渐层、三花德文和蓝灰英长"></p>
+
+| 猫咪 | 小习惯 |
+| --- | --- |
+| 黑猫 | 趴下先揣手，睡熟了还会翻个面 |
+| 橘猫 | 趴着也要把两只爪子伸老远 |
+| 银渐层 | 圆滚滚，困了才把下巴往地上一搁 |
+| 三花德文 | 有板就跳，趴稳了还会垂下一只爪 |
+| 蓝灰英长 | 侧躺着也要动动耳朵 |
+
+[坐着歪头](Assets/preview/sitting.gif) · [睡着翻身](Assets/preview/sleep-turn.gif) · [三花德文跳上板](Assets/preview/devon-board.gif)
 
 ## 怎么玩
-
-红点中心就是点击的位置。这些互动两个版本都有。
 
 | 你动一下 | 猫猫怎么接 |
 | --- | --- |
 | 移动鼠标 | 走几步，离得远了就跑起来 |
-| 点左键、右键或中键 | 分别拍左爪、右爪或两只爪 |
+| 点左键、右键或中键 | 拍左爪、右爪或两只爪 |
 | 按住左键拖动 | 推着毛线球走，松手后球再滚一小段 |
 | 滚动滚轮 | 边打滚边追鼠标 |
 | 快速左右晃鼠标 | 转晕了，缓一下再追 |
-| 让鼠标停一会儿 | 先坐下，再找个姿势睡。醒了还会伸懒腰 |
-
-## 选一只小猫
-
-<p align="center"><img src="Assets/preview/five-cats.png" width="620" alt="从左到右依次是黑猫、橘猫、银渐层、三花德文和蓝灰英长"></p>
-
-| 猫咪 | 可用版本 | 小习惯 |
-| --- | --- | --- |
-| 黑猫 | 两版都有 | 趴下先揣手，睡熟了还会翻个面 |
-| 橘猫 | 两版都有 | 趴着也要把两只爪子伸老远 |
-| 银渐层 | **仅完整版** | 圆滚滚，做什么都不紧不慢，困了才把下巴往地上一搁 |
-| 三花德文 | **仅完整版** | 活泼好动，有板就跳，趴稳了还要垂下一只爪 |
-| 蓝灰英长 | **仅完整版** | 慵懒又灵活，侧躺着也要动动耳朵 |
-
-<details>
-<summary>看猫猫歪头、翻身和跳上板</summary>
-
-- [坐着歪头](Assets/preview/sitting.gif)
-- [睡着翻个面](Assets/preview/sleep-turn.gif)
-- [三花德文跃上高板](Assets/preview/devon-board.gif)（仅完整版）
-
-</details>
+| 让鼠标停一会儿 | 先坐下，再找个姿势睡 |
 
 ## 托盘设置
 
-**右键**托盘里的猫咪可换猫、选大小或打开设置。**双击**关闭或启动猫猫光标。**悬停**可查看帧率和最长帧间隔。
+**右键**任务栏里的小猫可以换猫、选大小或打开设置。**双击**关闭或启动猫猫光标。**悬停**可以看帧率和最长帧间隔。
 
 | 设置 | 怎么用 |
 | --- | --- |
-| 不透明度 | 拖动滑杆，在 25% 到 100% 之间调节。猫咪和毛线球会一起变淡 |
+| 不透明度 | 拖动滑杆调节猫咪和毛线球，范围 25% 到 100% |
+| [四档帧率](#四档帧率) | 直接在右键菜单里选普通、高帧率或低功耗 |
 | [紧密跟随](#紧密跟随) | 按动作选择什么时候要紧跟鼠标 |
-| 高性能模式 | 普通模式最高 60 FPS，休息时按动作刷新。高性能模式跟随屏幕刷新率，最高 120 FPS |
-| 开机自启动 | 默认关闭。首次开启时选一个安装目录，之后随当前用户登录启动 |
-| 检查更新 | 已解压可原地更新。从 ZIP 试用时，先选新版的保存位置 |
+| 开机自启动 | 默认关闭，首次开启可选安装目录 |
+| 检查更新 | 查看更新说明、下载新版或重新下载 |
+
+### 四档帧率
+
+| 档位 | 怎么选 |
+| --- | --- |
+| 普通模式 · 最高 60 帧 | 默认档，CPU 实时绘制 |
+| 高帧率模式 · 最高 120 帧 | CPU 实时绘制，适合高刷新率屏幕 |
+| 低功耗模式 · 最高 60 帧 | 复用本地缓存，减少重复绘制 |
+| 低功耗模式 · 最高 30 帧 | 共用同一份缓存，减少刷新次数 |
+
+实际帧率受屏幕刷新率影响。小猫休息时会在动作有变化时刷新画面。低功耗档首次使用时一边绘制，一边把常用动作缓存到本机。
 
 ### 紧密跟随
 
-在托盘里选 **「紧密跟随」→「启用紧密跟随」**。总开关默认关闭。开启后，小猫平时会跟得更快，还可以单独勾选下面的动作，重启后也会记住。
-
-- **默认勾选**　坐姿后直接跟随、趴姿后直接跟随、睡醒后跳过伸展和慢追
-- **可以另外勾选**　停步后就近休息、眩晕转圈时继续跟随
-- **仅完整版**　三花德文加快下板，默认不勾选
+「启用紧密跟随」默认关闭。开启后，默认勾选坐姿后直接跟随、趴姿后直接跟随、睡醒后跳过伸展和慢追。停步后就近休息、眩晕转圈时继续跟随、三花德文加快下板也可单独勾选。
 
 ## 常见问题
 
 <details>
-<summary>更新与校验</summary>
+<summary>更新、保存位置与校验</summary>
 
-- 从 ZIP 试用时，点「选择保存位置」并确认后才下载。已是最新版时，也可以点「重新下载」。
-- 手动下载新版后，如果程序识别到已安装的旧版，可以更新原来的位置，也可以仅运行这一次。
-- 发布包未签名。可以用 `Get-FileHash .\CatCursor-Windows-x64.zip` 计算 SHA-256，与[发布页](https://github.com/ICLiuLi/CatCursor4Win/releases)核对。
-
-</details>
-
-<details>
-<summary>恢复系统指针</summary>
-
-- 关闭猫猫光标或退出程序时会恢复系统指针。若主进程和指针恢复进程都被强制结束，在程序目录运行 `.\CatCursor.exe --restore`，也可以在 `main.cpl` 的「指针」选项卡重新应用指针方案。
-- 自绘指针、独占全屏和安全桌面可能继续显示原来的指针。
+- 已解压的版本可以原地更新。从 ZIP 启动时，先选新版的保存位置。
+- 手动打开新版后，如果发现已安装的旧版，可以更新原来的位置，也可以仅运行这一次。
+- 程序未签名。可用 `Get-FileHash .\CatCursor-Windows-x64.zip` 计算 SHA-256，与发布页核对。设置和安装记录保存在 `%LOCALAPPDATA%\CatCursor`。[发布页](https://github.com/ICLiuLi/CatCursor4Win/releases)
 
 </details>
 
 <details>
-<summary>本地设置和隐私</summary>
+<summary>如何恢复系统指针？</summary>
 
-- 鼠标位置和点击只在本地用于动画，程序不保存鼠标轨迹。
-- 当前版本的设置和安装记录保存在 `%LOCALAPPDATA%\CatCursor`。临时打开其他副本时，原有自启动位置会保留。
+关闭猫猫光标或退出程序时会恢复系统指针。若主进程和指针恢复进程都被强制结束，可以运行 `.\CatCursor.exe --restore`，也可以到 `main.cpl` 的「指针」选项卡重新应用指针方案。
 
 </details>
 
 ## 更新日志
 
-### v1.4.3 · 紧密跟随与不透明度调节
+### v1.5.0 · 原生实时渲染
 
-- 新增「紧密跟随」，默认关闭。开启后可按动作勾选，默认勾选坐姿、趴姿和「睡醒后跳过伸展和慢追」。
-- 猫猫打滚时也会跟着鼠标跑了。猫咪和毛线球的不透明度可以一起拖动调节。
-- 托盘提示新增最长帧间隔，换上了新的猫猫图标。
-- 首次开启自启动时可以选择安装目录。手动打开新版时，也可以替换识别到的旧版。
+- Windows 版换成原生 C++ 实时绘制。五只猫都能随鼠标连续转身，下载包约 3.2 MiB，比上一版同样包含五只猫的包小约 99%。
+- 托盘菜单可直接切换「普通模式（最高 60 帧）」「高帧率模式（最高 120 帧）」「低功耗模式（最高 60 帧）」和「低功耗模式（最高 30 帧）」。缓存就绪后，低功耗 60 帧档在混合动作实测中比普通档少用约四成应用 CPU 时间。
+- 修复鼠标轻微抖动时，猫猫坐下又突然起身的问题。
+- 「检查更新」可以分版本阅读更新内容，下载时会显示进度。
 
-[历次更新](CHANGELOG.md) · [Windows 性能报告](PERFORMANCE.md)
+[历次更新](CHANGELOG.md)
 
 ## 从源码构建
 
-安装 Visual Studio 2022 的 C++ 桌面开发工具和 Windows SDK，以及 Node.js 和 npm。然后在项目根目录运行构建脚本。
+使用 PowerShell 7 和 [LLVM-MinGW x64 UCRT 工具链](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215)。运行构建脚本会生成包含五只猫的 Windows ZIP。加 `-Test` 运行回归测试。
 
 ```powershell
-.\Windows\build.ps1
+.\Windows\build.ps1 -Toolchain 'C:\Tools\llvm-mingw-20261215-ucrt-x86_64'
 ```
 
-默认构建精简版。加 `-Package Full` 构建完整版，加 `-Package Both` 构建两种包。构建结果在 `dist`。[Windows 构建和性能自测说明](Windows/native/README.md)
+构建结果在 `dist/native-realtime-full`。[构建和发布说明](Windows/native/RELEASING.md)
 
 项目源自 [CatCursor](https://github.com/SpaceX-Vision/CatCursor)，采用 [MIT 许可](LICENSE)。

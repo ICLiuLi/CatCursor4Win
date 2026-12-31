@@ -27,15 +27,19 @@ END
 #ifdef CATCURSOR_FULL
 102 RCDATA "../../dist/native-full/frames.bin"
 105 RCDATA "../../dist/native-full/CatCursorUpdate.exe"
+#if defined(CATCURSOR_UNIFIED_PACKAGE) && !defined(CATCURSOR_COMPAT_FULL_ASSET)
+#define CATCURSOR_EDITION 0
+#else
 #define CATCURSOR_EDITION 1
+#endif
 #else
 102 RCDATA "../../dist/native/frames.bin"
 105 RCDATA "../../dist/native/CatCursorUpdate.exe"
 #define CATCURSOR_EDITION 0
 #endif
 #ifndef CATCURSOR_RELEASE_VERSION
-#define CATCURSOR_RELEASE_VERSION 1,4,3
-#define CATCURSOR_RELEASE_TEXT "1.4.3"
+#define CATCURSOR_RELEASE_VERSION 1,5,0
+#define CATCURSOR_RELEASE_TEXT "1.5.0"
 #endif
 #ifdef CATCURSOR_BRAND_MEOWSE
 #define CATCURSOR_PRODUCT "Meowse"

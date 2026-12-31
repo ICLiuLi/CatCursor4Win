@@ -4,8 +4,13 @@
 #include <array>
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <stdexcept>
 #include <vector>
+#ifdef CATCURSOR_RENDER_WORKER
+#include <memory>
+#include "live_frames.h"
+#endif
 using Microsoft::WRL::ComPtr;
 struct Clip {int first, dirs, count;};
 #include "clips.h"
@@ -13,6 +18,13 @@ struct Frame {int x,y,w,h,offset,length;};
 static_assert(sizeof(Frame)==24);
 inline void check(bool ok) { if(!ok) throw std::runtime_error("Windows operation failed"); }
 inline void hr(HRESULT result) { check(SUCCEEDED(result)); }
+
+#ifdef CATCURSOR_NATIVE_FULL
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+#include "full/direct.h"
+#endif
+#include "full/local-cache.h"
+#endif
 
 struct ResizeSample {
     int index;
@@ -53,10 +65,24 @@ inline void resizeOnGrid(IWICBitmapSource& source,const Frame& f,double scale,
 struct Bitmap {
     int id=-1, width=0,height=0,x=0,y=0;
     double scale=0;
+    uint64_t lastUse=0;
     HBITMAP image=nullptr;
-    void clear(){
+#ifdef CATCURSOR_RENDER_WORKER
+    std::shared_ptr<void> retained;
+    float yaw=live2d::authoredYaw;
+#endif
+    void setImage(HBITMAP next){
+#ifdef CATCURSOR_RENDER_WORKER
+        if(next)retained=std::shared_ptr<void>(next,[](void* object){DeleteObject(object);});
+        else retained.reset();
+#else
         if(image)DeleteObject(image);
-        image=nullptr;id=-1;
+#endif
+        image=next;
+    }
+    size_t bytes()const{return image?size_t(width)*height*4:0;}
+    void clear(){
+        setImage(nullptr);id=-1;lastUse=0;
     }
     ~Bitmap(){clear();}
 };
@@ -64,17 +90,112 @@ struct Bitmap {
 // All frames are embedded compressed. Only a bounded set of scaled, premultiplied
 // DIBs is resident in the cache. No full-screen surface or graphics device.
 class Atlas {
-    static constexpr unsigned standardCapacity=40, highPerformanceCapacity=96;
+    // The second seated sway revisits 85 poses in order. Keep both modes large
+    // enough for the cycle, while still limiting ordinary-mode bytes separately.
+    static constexpr unsigned capacity=96;
+    static constexpr size_t standardBytes=16*1024*1024, highPerformanceBytes=32*1024*1024;
     ComPtr<IWICImagingFactory> factory;
     const BYTE* bytes=nullptr;
-    std::array<Bitmap,highPerformanceCapacity> cache;
-    unsigned capacity=standardCapacity,next=0;
+    std::array<Bitmap,capacity> cache;
+    size_t maxBytes=standardBytes,cacheBytes=0;
+    uint64_t useClock=0;
+
+    Bitmap& oldest(){
+        return *std::min_element(cache.begin(),cache.begin()+capacity,[](const Bitmap& a,const Bitmap& b){
+            return a.image && (!b.image || a.lastUse<b.lastUse);
+        });
+    }
+    void evict(Bitmap& item){
+#if defined(CATCURSOR_NATIVE_DEVON) || defined(CATCURSOR_NATIVE_FULL)
+        if(turning==&item)turning=nullptr;
+#endif
+        cacheBytes-=item.bytes();
+        item.clear();
+    }
+    Bitmap& reserve(int width,int height){
+        const auto size=size_t(width)*height*4;
+        while(cacheBytes>0 && cacheBytes+size>maxBytes)evict(oldest());
+        const auto end=cache.begin()+capacity;
+        const auto empty=std::find_if(cache.begin(),end,[](const Bitmap& item){return !item.image;});
+        auto& item=empty==end?oldest():*empty;
+        evict(item);
+        item.x=item.y=0;
+        item.width=width;item.height=height;
+        item.lastUse=++useClock;
+        return item;
+    }
+#ifdef CATCURSOR_RENDER_WORKER
+    live2d::Worker worker;
+#if defined(CATCURSOR_NATIVE_DEVON) || defined(CATCURSOR_NATIVE_FULL)
+    // Consecutive turns almost never revisit an exact float angle. Retain one
+    // sample while turning, then cache a full cycle when heading stabilizes.
+    Bitmap* turning=nullptr;
+#endif
+    std::array<std::optional<live2d::Request>,2> rejected;
+    std::array<std::optional<live2d::Request>,2> latest;
+    std::array<bool,2> requested{};
+    uint64_t liveHits=0,liveMisses=0,painted=0,retainedMoves=0,sameVisual=0;
+
+    Bitmap& import(live2d::Image& image){
+        const auto r=image.rect;
+        auto& b=reserve(r.width,r.height);
+        BITMAPINFO info{};info.bmiHeader={sizeof(BITMAPINFOHEADER),r.width,-r.height,1,32,BI_RGB};
+        void* pixels=nullptr;
+        b.setImage(CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0));
+        check(b.image!=nullptr);
+        cacheBytes+=b.bytes();
+        std::memcpy(pixels,image.pixels.data(),image.pixels.size());
+#ifdef CATCURSOR_DESKTOP_PROBE
+        markProbeFrame(pixels,r.width,image.request.yaw);
+#endif
+        b.id=image.request.frame;b.scale=image.request.scale/10000.;b.yaw=image.request.yaw;
+        b.x=r.x;b.y=r.y;b.width=r.width;b.height=r.height;
+        return b;
+    }
+#endif
 public:
+#ifdef CATCURSOR_NATIVE_FULL
+    std::unique_ptr<localbake::Store> bake;
+    bool enableBake(const std::wstring& folder){
+        bake.reset();
+        if(folder.empty())return true;
+        try{bake=std::make_unique<localbake::Store>(folder);return true;}
+        catch(...){return false;}
+    }
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+    std::unique_ptr<direct2dpet::Device> gpu;
+    bool gpuFailed=false;
+    bool enableGpu(bool enabled){
+        gpuFailed=false;
+        if(!enabled)gpu.reset();
+        else if(!gpu){
+            try{gpu=std::make_unique<direct2dpet::Device>();}
+            catch(...){gpuFailed=true;return false;}
+        }
+        return true;
+    }
+    void direct(live2d::Request request,unsigned channel,int opacity){
+        auto start=std::chrono::steady_clock::now();
+        auto& r=worker.prepareDirect(request);
+        gpu->render(channel,r,opacity,request.yaw);
+        worker.submittedDirect(std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now()-start).count());
+    }
+#endif
+#endif
     void setHighPerformance(bool enabled){
-        unsigned limit=enabled?highPerformanceCapacity:standardCapacity;
-        for(unsigned i=limit;i<capacity;++i)cache[i].clear();
-        capacity=limit;
-        next%=capacity;
+        maxBytes=enabled?highPerformanceBytes:standardBytes;
+        while(cacheBytes>maxBytes)evict(oldest());
+    }
+    void releaseFrames(){
+#if defined(CATCURSOR_NATIVE_DEVON) || defined(CATCURSOR_NATIVE_FULL)
+        turning=nullptr;
+#endif
+        for(auto& item:cache)evict(item);
+#ifdef CATCURSOR_RENDER_WORKER
+        for(unsigned channel=0;channel<requested.size();++channel)stopPending(channel);
+        latest={};
+#endif
     }
     void init(){
         hr(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&factory)));
@@ -82,14 +203,15 @@ public:
         check(res!=nullptr);
         bytes=static_cast<const BYTE*>(LockResource(LoadResource(nullptr,res)));
         check(bytes!=nullptr);
+#ifdef CATCURSOR_RENDER_WORKER
+        worker.init();
+#endif
     }
     Bitmap& get(int id,double scale){
         for(unsigned i=0;i<capacity;++i){
             auto& b=cache[i];
-            if(b.id==id && b.scale==scale)return b;
+            if(b.id==id && b.scale==scale){b.lastUse=++useClock;return b;}
         }
-        auto& b=cache[next];
-        next=(next+1)%capacity;
         const Frame& f=reinterpret_cast<const Frame*>(bytes)[id];
         ComPtr<IWICStream> stream;
         hr(factory->CreateStream(&stream));
@@ -101,24 +223,112 @@ public:
         ComPtr<IWICFormatConverter> rgba;
         hr(factory->CreateFormatConverter(&rgba));
         hr(rgba->Initialize(png.Get(),GUID_WICPixelFormat32bppPBGRA,WICBitmapDitherTypeNone,nullptr,0,WICBitmapPaletteTypeCustom));
-        if(scale==1){
-            b.x=f.x;b.y=f.y;b.width=f.w;b.height=f.h;
-        }else{
-            b.x=int(std::floor((f.x-1)*scale));b.y=int(std::floor((f.y-1)*scale));
-            b.width=int(std::ceil((f.x+f.w+1)*scale))-b.x;
-            b.height=int(std::ceil((f.y+f.h+1)*scale))-b.y;
-        }
+        const int x=scale==1?f.x:int(std::floor((f.x-1)*scale));
+        const int y=scale==1?f.y:int(std::floor((f.y-1)*scale));
+        const int width=scale==1?f.w:int(std::ceil((f.x+f.w+1)*scale))-x;
+        const int height=scale==1?f.h:int(std::ceil((f.y+f.h+1)*scale))-y;
+        auto& b=reserve(width,height);
+        b.x=x;b.y=y;
         BITMAPINFO info{};
         info.bmiHeader={sizeof(BITMAPINFOHEADER),b.width,-b.height,1,32,BI_RGB};
         void* pixels=nullptr;
-        if(b.image) DeleteObject(b.image);
-        b.image=CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0);
+        b.setImage(CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0));
         check(b.image!=nullptr);
+        cacheBytes+=b.bytes();
         if(scale==1)hr(rgba->CopyPixels(nullptr,4*b.width,4*b.width*b.height,static_cast<BYTE*>(pixels)));
         else resizeOnGrid(*rgba.Get(),f,scale,b.x,b.y,b.width,b.height,static_cast<BYTE*>(pixels));
         b.id=id;b.scale=scale;
+#ifdef CATCURSOR_RENDER_WORKER
+        b.yaw=live2d::authoredYaw;
+#endif
         return b;
     }
+#ifdef CATCURSOR_RENDER_WORKER
+    void notify(HWND target){worker.notify(target);}
+    void stopPending(unsigned channel){
+        if(requested[channel]){
+            worker.discardPending(channel);
+            requested[channel]=false;
+        }
+    }
+    Bitmap* getLive(int id,double scale,float yaw,unsigned channel,int clip){
+#if !defined(CATCURSOR_NATIVE_DEVON) && !defined(CATCURSOR_NATIVE_FULL)
+        const auto& f=reinterpret_cast<const Frame*>(bytes)[id];
+        if(f.length>0){stopPending(channel);return &get(id,scale);}
+        auto results=worker.take();
+        for(unsigned i=0;i<results.size();++i)if(results[i]){
+            auto& image=*results[i];
+            if(image.rect.bytes>0){import(image);latest[i]=image.request;rejected[i].reset();}
+            else rejected[i]=image.request;
+        }
+#endif
+        live2d::Request key{id,int(std::lround(scale*10000)),yaw,clip};
+#ifdef CATCURSOR_NATIVE_FULL
+        bool reusable=bake&&localbake::resolve(key);
+        yaw=key.yaw;
+#endif
+        for(unsigned i=0;i<capacity;++i){
+            auto& b=cache[i];
+            if(b.id==id&&b.scale==key.scale/10000.&&b.yaw==yaw){
+                stopPending(channel);
+                b.lastUse=++useClock;
+                ++liveHits;return &b;
+            }
+        }
+        ++liveMisses;
+#if defined(CATCURSOR_NATIVE_DEVON) || defined(CATCURSOR_NATIVE_FULL)
+        const bool moving=yaw!=live2d::authoredYaw;
+        const bool changed=moving&&(!turning||turning->yaw!=yaw)
+#ifdef CATCURSOR_NATIVE_FULL
+            &&!reusable
+#endif
+            ;
+        if(changed&&turning)evict(*turning);
+        if(!moving&&channel==0)turning=nullptr;
+#ifdef CATCURSOR_NATIVE_FULL
+        live2d::Image image;
+        if(!reusable||!bake->load(key,image)){
+            image=worker.draw(key);
+            if(reusable)bake->enqueue(image);
+        }
+        auto& result=import(image);
+        if(moving&&!reusable)turning=&result;
+#else
+        auto image=worker.draw(key);
+        auto& result=import(image);
+        if(moving)turning=&result;
+#endif
+        return &result;
+#else
+        if(!rejected[channel]||*rejected[channel]!=key){worker.request(key,channel);requested[channel]=true;}
+        // A cursor can change direction while a frame is being drawn. Present the latest
+        // completed frame of this clip, even when a newer heading is already queued.
+        if(latest[channel]&&latest[channel]->clip==clip&&latest[channel]->scale==key.scale){
+            const auto& previous=*latest[channel];
+            for(unsigned i=0;i<capacity;++i){
+                auto& b=cache[i];
+                if(b.id==previous.frame&&b.scale==previous.scale/10000.&&b.yaw==previous.yaw){
+                    b.lastUse=++useClock;
+                    return &b;
+                }
+            }
+        }
+        return nullptr;
+#endif
+    }
+    void didPaint(){++painted;}
+    void didRetain(){++retainedMoves;}
+    void didReuseVisual(){++sameVisual;}
+    void report(std::ostream& out){
+        worker.report(out);
+#ifdef CATCURSOR_NATIVE_FULL
+        out<<" disk_cache_hits "<<(bake?bake->hits:0)<<" disk_cache_writes "<<(bake?bake->writes():0);
+#endif
+        out<<" render_cache_hits "<<liveHits<<" render_cache_misses "<<liveMisses
+           <<" pixel_updates "<<painted<<" retained_frame_updates "<<retainedMoves
+           <<" identical_visuals_reused "<<sameVisual<<" bitmap_cache_bytes "<<cacheBytes;
+    }
+#endif
 };
 struct Layer {
     HWND hwnd=nullptr;
@@ -126,9 +336,98 @@ struct Layer {
     int last=-1,opacity=0;
     double zoom=0;
     POINT pos{};
+#ifdef CATCURSOR_RENDER_WORKER
+    std::shared_ptr<void> visibleImage;
+    int imageX=0,imageY=0,imageWidth=0,imageHeight=0;
+    float visibleYaw=live2d::authoredYaw;
+#endif
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+    HWND directWindow=nullptr;
+    UINT surfaceWidth=0,surfaceHeight=0;
+#endif
     ~Layer(){DeleteDC(dc);}
-    void hide(){if(last!=-1)ShowWindow(hwnd,SW_HIDE);last=-1;}
-    void show(Atlas& atlas,int id,double scale,double x,double y,int alpha=255){
+    void hide(){
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+        if(directWindow){ShowWindow(directWindow,SW_HIDE);directWindow=nullptr;}
+#endif
+        if(last!=-1)ShowWindow(hwnd,SW_HIDE);
+        last=-1;
+#ifdef CATCURSOR_RENDER_WORKER
+        visibleImage.reset();
+#endif
+    }
+    void show(Atlas& atlas,int id,double scale,double x,double y,int alpha=255
+#ifdef CATCURSOR_RENDER_WORKER
+              ,float yaw=live2d::authoredYaw,unsigned channel=0,int clip=0
+#endif
+    ){
+#ifdef CATCURSOR_RENDER_WORKER
+#ifdef CATCURSOR_EXPERIMENTAL_GPU
+        if(atlas.gpu){
+            try{
+                auto& surface=atlas.gpu->views[channel];
+                const bool changed=!directWindow||last!=id||visibleYaw!=yaw||alpha!=opacity||scale!=zoom;
+                if(changed){
+                    atlas.direct({id,int(std::lround(scale*10000)),yaw,clip},channel,alpha);
+                    atlas.didPaint();
+                }else atlas.didReuseVisual();
+                POINT p{LONG(std::round(x))+surface.x,LONG(std::round(y))+surface.y};
+                const bool resize=!directWindow||surfaceWidth!=surface.w||surfaceHeight!=surface.h;
+                if(changed||resize||p.x!=pos.x||p.y!=pos.y){
+                    PET_MARK(End);
+                    atlas.gpu->place(surface,p,!directWindow);
+                    surfaceWidth=surface.w;surfaceHeight=surface.h;
+                    PET_MARK(Position);
+                    if(!changed)atlas.didRetain();
+                }
+                directWindow=surface.hwnd;
+                last=id;zoom=scale;visibleYaw=yaw;opacity=alpha;pos=p;
+                return;
+            }catch(...){atlas.gpu.reset();atlas.gpuFailed=true;}
+        }
+        if(directWindow){directWindow=nullptr;last=-1;visibleImage.reset();}
+#endif
+        const bool same=last==id && visibleImage && visibleYaw==yaw &&
+            std::lround(zoom*10000)==std::lround(scale*10000);
+        Bitmap* ready=nullptr;
+        if(same){atlas.stopPending(channel);atlas.didReuseVisual();}
+        else ready=atlas.getLive(id,scale,yaw,channel,clip);
+#if defined(CATCURSOR_DESKTOP_PROBE) && defined(CATCURSOR_NATIVE_FULL)
+        if(ready&&atlas.bake){
+            // The probe encodes the requested time, even on a cached heading.
+            DIBSECTION section{};
+            check(GetObjectW(ready->image,sizeof section,&section)==sizeof section);
+            markProbeFrame(section.dsBm.bmBits,ready->width,yaw);
+        }
+#endif
+        const bool newImage=ready&&(
+#if defined(CATCURSOR_DESKTOP_PROBE) && defined(CATCURSOR_NATIVE_FULL)
+            atlas.bake||
+#endif
+            last==-1||visibleImage!=ready->retained||visibleYaw!=ready->yaw);
+        if(newImage){
+            visibleImage=ready->retained;visibleYaw=ready->yaw;
+#if defined(CATCURSOR_DESKTOP_PROBE) && defined(CATCURSOR_NATIVE_FULL)
+            visibleYaw=yaw;
+#endif
+            imageX=ready->x;imageY=ready->y;imageWidth=ready->width;imageHeight=ready->height;
+        }
+        if(!visibleImage||(last==-1&&!ready))return;
+        POINT p{LONG(std::round(x))+imageX,LONG(std::round(y))+imageY};
+        if(newImage||alpha!=opacity){
+            auto old=SelectObject(dc,visibleImage.get());
+            SIZE sz{imageWidth,imageHeight};POINT src{};
+            BLENDFUNCTION blend{AC_SRC_OVER,0,BYTE(alpha),AC_SRC_ALPHA};
+            const auto ok=UpdateLayeredWindow(hwnd,nullptr,&p,&sz,dc,&src,0,&blend,ULW_ALPHA);
+            SelectObject(dc,old);check(ok!=FALSE);atlas.didPaint();
+            if(last==-1)ShowWindow(hwnd,SW_SHOWNOACTIVATE);
+        }else if(p.x!=pos.x||p.y!=pos.y){
+            SetWindowPos(hwnd,nullptr,p.x,p.y,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+            atlas.didRetain();
+        }
+        if(ready){last=ready->id;zoom=ready->scale;}
+        pos=p;opacity=alpha;
+#else
         auto& b=atlas.get(id,scale);
         POINT p{LONG(std::round(x))+b.x,LONG(std::round(y))+b.y};
         if(last==id && zoom==scale && alpha==opacity){
@@ -144,5 +443,6 @@ struct Layer {
             if(last==-1) ShowWindow(hwnd,SW_SHOWNOACTIVATE);
         }
         pos=p;last=id;zoom=scale;opacity=alpha;
+#endif
     }
 };

@@ -1,0 +1,614 @@
+{
+  "exeSha256": "12E532FE06C8192099AE9D898B9D3BEA46710F798747A0A9DC5E4BD7CE75869E",
+  "zipSha256": "3EF4AFC3EF51AF164BEAE4A8A0700D770BFEF8CBC15CEF35E827E07E9D9A7A35",
+  "exeBytes": 4688896,
+  "zipBytes": 3364220,
+  "idle": [
+    {
+      "packageW": 130.5816,
+      "boardW": 146.1218,
+      "dwmCorePercent": 11.0801,
+      "dwmEnginePercent": 1.7262,
+      "appEnginePercent": 0.0
+    },
+    {
+      "packageW": 128.6233,
+      "boardW": 146.3188,
+      "dwmCorePercent": 10.7775,
+      "dwmEnginePercent": 1.7005,
+      "appEnginePercent": 0.0
+    },
+    {
+      "packageW": 130.5932,
+      "boardW": 147.2799,
+      "dwmCorePercent": 9.524,
+      "dwmEnginePercent": 1.6913,
+      "appEnginePercent": 0.0
+    },
+    {
+      "packageW": 132.497,
+      "boardW": 142.238,
+      "dwmCorePercent": 12.0246,
+      "dwmEnginePercent": 1.7266,
+      "appEnginePercent": 0.0
+    },
+    {
+      "packageW": 128.9258,
+      "boardW": 142.045,
+      "dwmCorePercent": 10.4422,
+      "dwmEnginePercent": 1.7401,
+      "appEnginePercent": 0.0
+    },
+    {
+      "packageW": 127.5378,
+      "boardW": 143.7899,
+      "dwmCorePercent": 10.596,
+      "dwmEnginePercent": 1.7189,
+      "appEnginePercent": 0.0
+    }
+  ],
+  "modes": [
+    {
+      "mode": "low30",
+      "submittedFrames": 900,
+      "visibleFrames": 900,
+      "refreshHz": 59.9941,
+      "submittedFps": 29.721,
+      "visibleFps": 29.812,
+      "visibleGapP95ms": 34.112,
+      "merged": 17.0,
+      "desktopP95ms": 18.683,
+      "submissionP95ms": 2.101,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 29.749,
+          "p95": 18.678
+        },
+        {
+          "cat": "devon",
+          "fps": 29.912,
+          "p95": 18.527
+        },
+        {
+          "cat": "longhair",
+          "fps": 29.825,
+          "p95": 18.204
+        },
+        {
+          "cat": "orange",
+          "fps": 29.746,
+          "p95": 18.827
+        },
+        {
+          "cat": "silver",
+          "fps": 29.829,
+          "p95": 18.989
+        }
+      ],
+      "runs": [
+        {
+          "fps": 29.6839,
+          "corePercent": 4.372638775061467,
+          "privateMiB": 13.35546875,
+          "peakMiB": 26.46484375,
+          "bitmapMiB": 5.114898681640625,
+          "p95ms": 34.0919,
+          "rendered": 111.0,
+          "diskHits": 219.0,
+          "writes": 39.0,
+          "memoryHits": 71.0,
+          "packageW": 130.9819,
+          "boardW": 127.5329,
+          "dwmCorePercent": 15.9293,
+          "dwmEnginePercent": 1.8737,
+          "appEnginePercent": 0.0,
+          "deltaW": -17.8928
+        },
+        {
+          "fps": 29.7128,
+          "corePercent": 4.3622186992113114,
+          "privateMiB": 12.8671875,
+          "peakMiB": 26.08203125,
+          "bitmapMiB": 5.059455871582031,
+          "p95ms": 33.9393,
+          "rendered": 73.0,
+          "diskHits": 256.0,
+          "writes": 4.0,
+          "memoryHits": 73.0,
+          "packageW": 134.7041,
+          "boardW": 141.7042,
+          "dwmCorePercent": 12.8154,
+          "dwmEnginePercent": 1.8814,
+          "appEnginePercent": 0.0,
+          "deltaW": 0.1042
+        },
+        {
+          "fps": 29.7039,
+          "corePercent": 2.9591918104522397,
+          "privateMiB": 13.2265625,
+          "peakMiB": 26.1015625,
+          "bitmapMiB": 5.159080505371094,
+          "p95ms": 34.0763,
+          "rendered": 79.0,
+          "diskHits": 250.0,
+          "writes": 8.0,
+          "memoryHits": 73.0,
+          "packageW": 130.2366,
+          "boardW": 145.0666,
+          "dwmCorePercent": 11.068,
+          "dwmEnginePercent": 1.8789,
+          "appEnginePercent": 0.0,
+          "deltaW": 2.4503
+        },
+        {
+          "fps": 29.6871,
+          "corePercent": 3.592205351698769,
+          "privateMiB": 13.26953125,
+          "peakMiB": 26.26171875,
+          "bitmapMiB": 5.076934814453125,
+          "p95ms": 34.032,
+          "rendered": 87.0,
+          "diskHits": 240.0,
+          "writes": 13.0,
+          "memoryHits": 73.0,
+          "packageW": 127.7635,
+          "boardW": 114.4682,
+          "dwmCorePercent": 15.7625,
+          "dwmEnginePercent": 1.9219,
+          "appEnginePercent": 0.0,
+          "deltaW": -28.9176
+        }
+      ],
+      "mean": {
+        "fps": 29.6969,
+        "corePercent": 3.8216,
+        "privateMiB": 13.1797,
+        "peakMiB": 26.2275,
+        "bitmapMiB": 5.1026,
+        "p95ms": 34.0349,
+        "rendered": 87.5,
+        "diskHits": 241.25,
+        "writes": 16.0,
+        "memoryHits": 72.5,
+        "packageW": 130.9215,
+        "boardW": 132.193,
+        "dwmCorePercent": 13.8938,
+        "dwmEnginePercent": 1.889,
+        "appEnginePercent": 0.0,
+        "deltaW": -11.064
+      },
+      "cold": {
+        "fps": 29.7106,
+        "corePercent": 6.231243955693364,
+        "privateMiB": 13.66015625,
+        "peakMiB": 27.24609375,
+        "bitmapMiB": 5.007961273193359,
+        "p95ms": 34.1163,
+        "rendered": 330.0,
+        "diskHits": 0.0,
+        "writes": 263.0,
+        "memoryHits": 72.0
+      },
+      "coldPower": {
+        "packageW": 132.4598,
+        "boardW": 137.1457,
+        "dwmCorePercent": 13.9109,
+        "dwmEnginePercent": 1.8983,
+        "appEnginePercent": 0.0
+      }
+    },
+    {
+      "mode": "low60",
+      "submittedFrames": 1800,
+      "visibleFrames": 1751,
+      "refreshHz": 59.9941,
+      "submittedFps": 58.88,
+      "visibleFps": 57.358,
+      "visibleGapP95ms": 17.861,
+      "merged": 25.0,
+      "desktopP95ms": 18.453,
+      "submissionP95ms": 2.11,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 57.028,
+          "p95": 18.1
+        },
+        {
+          "cat": "devon",
+          "fps": 57.684,
+          "p95": 18.623
+        },
+        {
+          "cat": "longhair",
+          "fps": 56.878,
+          "p95": 18.291
+        },
+        {
+          "cat": "orange",
+          "fps": 57.524,
+          "p95": 18.306
+        },
+        {
+          "cat": "silver",
+          "fps": 57.678,
+          "p95": 18.84
+        }
+      ],
+      "runs": [
+        {
+          "fps": 58.771,
+          "corePercent": 7.340153324870814,
+          "privateMiB": 13.35546875,
+          "peakMiB": 27.11328125,
+          "bitmapMiB": 4.716190338134766,
+          "p95ms": 17.3801,
+          "rendered": 236.0,
+          "diskHits": 349.0,
+          "writes": 84.0,
+          "memoryHits": 201.0,
+          "packageW": 131.3079,
+          "boardW": 117.458,
+          "dwmCorePercent": 15.6071,
+          "dwmEnginePercent": 1.8894,
+          "appEnginePercent": 0.0,
+          "deltaW": -27.6417
+        },
+        {
+          "fps": 58.8128,
+          "corePercent": 8.73706913767624,
+          "privateMiB": 13.43359375,
+          "peakMiB": 27.44921875,
+          "bitmapMiB": 4.746486663818359,
+          "p95ms": 17.3502,
+          "rendered": 188.0,
+          "diskHits": 392.0,
+          "writes": 43.0,
+          "memoryHits": 207.0,
+          "packageW": 135.6071,
+          "boardW": 137.1352,
+          "dwmCorePercent": 16.0909,
+          "dwmEnginePercent": 1.9053,
+          "appEnginePercent": 0.0,
+          "deltaW": -3.5618
+        },
+        {
+          "fps": 58.8379,
+          "corePercent": 6.5555511158172335,
+          "privateMiB": 13.79296875,
+          "peakMiB": 27.3515625,
+          "bitmapMiB": 4.731594085693359,
+          "p95ms": 17.3559,
+          "rendered": 166.0,
+          "diskHits": 418.0,
+          "writes": 26.0,
+          "memoryHits": 203.0,
+          "packageW": 130.5835,
+          "boardW": 143.2288,
+          "dwmCorePercent": 13.9099,
+          "dwmEnginePercent": 1.8994,
+          "appEnginePercent": 0.0,
+          "deltaW": 0.9594
+        },
+        {
+          "fps": 58.8434,
+          "corePercent": 7.180606617647058,
+          "privateMiB": 12.71484375,
+          "peakMiB": 27.08984375,
+          "bitmapMiB": 4.6365966796875,
+          "p95ms": 17.3878,
+          "rendered": 149.0,
+          "diskHits": 434.0,
+          "writes": 14.0,
+          "memoryHits": 205.0,
+          "packageW": 131.5666,
+          "boardW": 140.319,
+          "dwmCorePercent": 15.6122,
+          "dwmEnginePercent": 1.8936,
+          "appEnginePercent": 0.0,
+          "deltaW": 0.7363
+        }
+      ],
+      "mean": {
+        "fps": 58.8163,
+        "corePercent": 7.4533,
+        "privateMiB": 13.3242,
+        "peakMiB": 27.251,
+        "bitmapMiB": 4.7077,
+        "p95ms": 17.3685,
+        "rendered": 184.75,
+        "diskHits": 398.25,
+        "writes": 41.75,
+        "memoryHits": 204.0,
+        "packageW": 132.2663,
+        "boardW": 134.5352,
+        "dwmCorePercent": 15.305,
+        "dwmEnginePercent": 1.8969,
+        "appEnginePercent": 0.0,
+        "deltaW": -7.3769
+      },
+      "cold": {
+        "fps": 58.836,
+        "corePercent": 11.706040415946621,
+        "privateMiB": 13.17578125,
+        "peakMiB": 27.25390625,
+        "bitmapMiB": 4.7836151123046875,
+        "p95ms": 17.3781,
+        "rendered": 577.0,
+        "diskHits": 6.0,
+        "writes": 434.0,
+        "memoryHits": 205.0
+      },
+      "coldPower": {
+        "packageW": 132.6267,
+        "boardW": 141.11,
+        "dwmCorePercent": 13.1102,
+        "dwmEnginePercent": 1.9176,
+        "appEnginePercent": 0.0
+      }
+    },
+    {
+      "mode": "60",
+      "submittedFrames": 1800,
+      "visibleFrames": 1769,
+      "refreshHz": 59.9941,
+      "submittedFps": 58.888,
+      "visibleFps": 57.983,
+      "visibleGapP95ms": 17.668,
+      "merged": 25.0,
+      "desktopP95ms": 19.697,
+      "submissionP95ms": 2.371,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 58.014,
+          "p95": 19.684
+        },
+        {
+          "cat": "devon",
+          "fps": 57.029,
+          "p95": 20.27
+        },
+        {
+          "cat": "longhair",
+          "fps": 58.018,
+          "p95": 19.851
+        },
+        {
+          "cat": "orange",
+          "fps": 58.178,
+          "p95": 19.493
+        },
+        {
+          "cat": "silver",
+          "fps": 58.674,
+          "p95": 19.57
+        }
+      ],
+      "runs": [
+        {
+          "fps": 58.8399,
+          "corePercent": 12.175081416954708,
+          "privateMiB": 8.69921875,
+          "peakMiB": 21.78125,
+          "bitmapMiB": 0.5910263061523438,
+          "p95ms": 17.3181,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 167.0,
+          "packageW": 134.8805,
+          "boardW": 152.2339,
+          "dwmCorePercent": 15.4407,
+          "dwmEnginePercent": 1.9166,
+          "appEnginePercent": 0.0,
+          "deltaW": 10.7068
+        },
+        {
+          "fps": 58.8038,
+          "corePercent": 12.323589313525819,
+          "privateMiB": 8.8515625,
+          "peakMiB": 21.52734375,
+          "bitmapMiB": 0.592559814453125,
+          "p95ms": 17.3793,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 166.0,
+          "packageW": 133.1046,
+          "boardW": 141.3537,
+          "dwmCorePercent": 15.1763,
+          "dwmEnginePercent": 1.8926,
+          "appEnginePercent": 0.0,
+          "deltaW": -1.8458
+        },
+        {
+          "fps": 58.79,
+          "corePercent": 12.185428477158883,
+          "privateMiB": 8.40625,
+          "peakMiB": 21.43359375,
+          "bitmapMiB": 0.5742340087890625,
+          "p95ms": 17.4173,
+          "rendered": 619.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 167.0,
+          "packageW": 132.5328,
+          "boardW": 139.9573,
+          "dwmCorePercent": 15.1457,
+          "dwmEnginePercent": 1.8889,
+          "appEnginePercent": 0.0,
+          "deltaW": -0.3628
+        },
+        {
+          "fps": 58.8152,
+          "corePercent": 12.794076529797092,
+          "privateMiB": 8.82421875,
+          "peakMiB": 21.59765625,
+          "bitmapMiB": 0.592559814453125,
+          "p95ms": 17.4266,
+          "rendered": 621.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 166.0,
+          "packageW": 131.6544,
+          "boardW": 149.3051,
+          "dwmCorePercent": 13.1044,
+          "dwmEnginePercent": 1.9143,
+          "appEnginePercent": 0.0,
+          "deltaW": 9.8103
+        }
+      ],
+      "mean": {
+        "fps": 58.8122,
+        "corePercent": 12.3695,
+        "privateMiB": 8.6953,
+        "peakMiB": 21.585,
+        "bitmapMiB": 0.5876,
+        "p95ms": 17.3853,
+        "rendered": 620.5,
+        "diskHits": 0.0,
+        "writes": 0.0,
+        "memoryHits": 166.5,
+        "packageW": 133.0431,
+        "boardW": 145.7125,
+        "dwmCorePercent": 14.7168,
+        "dwmEnginePercent": 1.9031,
+        "appEnginePercent": 0.0,
+        "deltaW": 4.5771
+      }
+    },
+    {
+      "mode": "120",
+      "submittedFrames": 3600,
+      "visibleFrames": 1874,
+      "refreshHz": 59.9941,
+      "submittedFps": 115.546,
+      "visibleFps": 59.929,
+      "visibleGapP95ms": 17.373,
+      "merged": 6.0,
+      "desktopP95ms": 12.223,
+      "submissionP95ms": 2.341,
+      "breeds": [
+        {
+          "cat": "black",
+          "fps": 59.83,
+          "p95": 11.878
+        },
+        {
+          "cat": "devon",
+          "fps": 59.995,
+          "p95": 12.421
+        },
+        {
+          "cat": "longhair",
+          "fps": 59.836,
+          "p95": 12.416
+        },
+        {
+          "cat": "orange",
+          "fps": 59.994,
+          "p95": 12.03
+        },
+        {
+          "cat": "silver",
+          "fps": 59.992,
+          "p95": 12.343
+        }
+      ],
+      "runs": [
+        {
+          "fps": 115.365,
+          "corePercent": 24.680095971208637,
+          "privateMiB": 8.33984375,
+          "peakMiB": 21.4375,
+          "bitmapMiB": 0.5915374755859375,
+          "p95ms": 9.0129,
+          "rendered": 1186.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 343.0,
+          "packageW": 139.568,
+          "boardW": 149.4123,
+          "dwmCorePercent": 14.6653,
+          "dwmEnginePercent": 1.8981,
+          "appEnginePercent": 0.0,
+          "deltaW": 12.5727
+        },
+        {
+          "fps": 115.363,
+          "corePercent": 24.211052463211775,
+          "privateMiB": 8.53515625,
+          "peakMiB": 21.69921875,
+          "bitmapMiB": 0.5915374755859375,
+          "p95ms": 9.0439,
+          "rendered": 1186.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 343.0,
+          "packageW": 134.1382,
+          "boardW": 141.3232,
+          "dwmCorePercent": 15.4417,
+          "dwmEnginePercent": 1.9003,
+          "appEnginePercent": 0.0,
+          "deltaW": -0.8426
+        },
+        {
+          "fps": 115.156,
+          "corePercent": 23.897119094743996,
+          "privateMiB": 9.25,
+          "peakMiB": 21.734375,
+          "bitmapMiB": 0.5915374755859375,
+          "p95ms": 9.0612,
+          "rendered": 1184.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 341.0,
+          "packageW": 136.1123,
+          "boardW": 139.9908,
+          "dwmCorePercent": 16.0987,
+          "dwmEnginePercent": 1.8714,
+          "appEnginePercent": 0.0,
+          "deltaW": 3.2502
+        },
+        {
+          "fps": 115.249,
+          "corePercent": 23.427192035504376,
+          "privateMiB": 8.48046875,
+          "peakMiB": 21.765625,
+          "bitmapMiB": 0.592559814453125,
+          "p95ms": 9.06,
+          "rendered": 1185.0,
+          "diskHits": 0.0,
+          "writes": 0.0,
+          "memoryHits": 342.0,
+          "packageW": 133.8492,
+          "boardW": 139.3247,
+          "dwmCorePercent": 14.8425,
+          "dwmEnginePercent": 1.8992,
+          "appEnginePercent": 0.0,
+          "deltaW": 2.0247
+        }
+      ],
+      "mean": {
+        "fps": 115.2833,
+        "corePercent": 24.0539,
+        "privateMiB": 8.6514,
+        "peakMiB": 21.6592,
+        "bitmapMiB": 0.5918,
+        "p95ms": 9.0445,
+        "rendered": 1185.25,
+        "diskHits": 0.0,
+        "writes": 0.0,
+        "memoryHits": 342.25,
+        "packageW": 135.9169,
+        "boardW": 142.5128,
+        "dwmCorePercent": 15.2621,
+        "dwmEnginePercent": 1.8923,
+        "appEnginePercent": 0.0,
+        "deltaW": 4.2512
+      }
+    }
+  ]
+}

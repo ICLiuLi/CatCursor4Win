@@ -13,7 +13,7 @@ namespace update {
 constexpr wchar_t github[]=L"github.com";
 constexpr wchar_t api[]=L"api.github.com";
 constexpr char githubUrl[]="https://github.com";
-#ifdef CATCURSOR_FULL
+#if defined(CATCURSOR_FULL) && !defined(CATCURSOR_UNIFIED_PACKAGE)
 constexpr Edition installedEdition=Edition::Full;
 #else
 constexpr Edition installedEdition=Edition::Base;
@@ -275,6 +275,7 @@ inline bool launchInstaller(const std::wstring& target,const std::wstring& stage
         if(options.rename)add(renameFlag);
         if(options.enableStartup)add(startupFlag);
         if(options.remember)add(rememberFlag);
+        if(options.lowFps)add(options.lowFps==30?lowPower30Flag:lowPowerFlag);
         require(launchWithHandles(installer,args,handles,2,child));
         CloseHandle(child.hThread);
         CloseHandle(child.hProcess);
