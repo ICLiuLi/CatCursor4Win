@@ -71,6 +71,10 @@ struct Bitmap {
     std::shared_ptr<void> retained;
     float yaw=live2d::authoredYaw;
 #endif
+#ifdef CATCURSOR_NATIVE_FULL
+    void* dibPixels=nullptr;
+    int dibWidth=0,dibHeight=0;
+#endif
     void setImage(HBITMAP next){
 #ifdef CATCURSOR_RENDER_WORKER
         if(next)retained=std::shared_ptr<void>(next,[](void* object){DeleteObject(object);});
@@ -80,9 +84,19 @@ struct Bitmap {
 #endif
         image=next;
     }
-    size_t bytes()const{return image?size_t(width)*height*4:0;}
+    size_t bytes()const{
+        if(!image)return 0;
+#ifdef CATCURSOR_NATIVE_FULL
+        if(dibPixels)return size_t(dibWidth)*dibHeight*4;
+#endif
+        return size_t(width)*height*4;
+    }
     void clear(){
         setImage(nullptr);id=-1;lastUse=0;
+#ifdef CATCURSOR_NATIVE_FULL
+        dibPixels=nullptr;
+        dibWidth=dibHeight=0;
+#endif
     }
     ~Bitmap(){clear();}
 };
@@ -131,20 +145,75 @@ class Atlas {
     // sample while turning, then cache a full cycle when heading stabilizes.
     Bitmap* turning=nullptr;
 #endif
+#ifdef CATCURSOR_NATIVE_FULL
+    struct TurnBuffer {
+        std::shared_ptr<void> image;
+        void* pixels=nullptr;
+        int width=0,height=0;
+    };
+    TurnBuffer spareTurn;
+#endif
     std::array<std::optional<live2d::Request>,2> rejected;
     std::array<std::optional<live2d::Request>,2> latest;
     std::array<bool,2> requested{};
     uint64_t liveHits=0,liveMisses=0,painted=0,retainedMoves=0,sameVisual=0;
 
-    Bitmap& import(live2d::Image& image){
+    Bitmap& import(live2d::Image& image
+#ifdef CATCURSOR_NATIVE_FULL
+                   ,bool reuseTurn=false
+#endif
+    ){
         const auto r=image.rect;
         auto& b=reserve(r.width,r.height);
-        BITMAPINFO info{};info.bmiHeader={sizeof(BITMAPINFOHEADER),r.width,-r.height,1,32,BI_RGB};
         void* pixels=nullptr;
-        b.setImage(CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0));
-        check(b.image!=nullptr);
+#ifdef CATCURSOR_NATIVE_FULL
+        if(reuseTurn && spareTurn.width>=r.width && spareTurn.height>=r.height &&
+           cacheBytes<=maxBytes &&
+           size_t(spareTurn.width)*spareTurn.height*4<=maxBytes-cacheBytes &&
+           spareTurn.image.use_count()==1){
+            pixels=spareTurn.pixels;
+            b.retained=std::move(spareTurn.image);
+            b.image=static_cast<HBITMAP>(b.retained.get());
+            b.dibWidth=spareTurn.width;b.dibHeight=spareTurn.height;
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+            ++diagnostics.dibReused;
+#endif
+        }
+#endif
+        if(!pixels){
+            BITMAPINFO info{};info.bmiHeader={sizeof(BITMAPINFOHEADER),r.width,-r.height,1,32,BI_RGB};
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+            const auto start=localbake::Timings::Clock::now();
+#endif
+            b.setImage(CreateDIBSection(nullptr,&info,DIB_RGB_COLORS,&pixels,nullptr,0));
+            check(b.image!=nullptr);
+#ifdef CATCURSOR_NATIVE_FULL
+            b.dibWidth=r.width;b.dibHeight=r.height;
+#endif
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+            localbake::Timings::record(diagnostics.dib,start);
+#endif
+        }
+#ifdef CATCURSOR_NATIVE_FULL
+        b.dibPixels=pixels;
+#endif
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+        const auto copyStart=localbake::Timings::Clock::now();
+#endif
         cacheBytes+=b.bytes();
+#ifdef CATCURSOR_NATIVE_FULL
+        if(b.dibWidth!=r.width){
+            const auto stride=size_t(r.width)*4;
+            auto* dst=static_cast<unsigned char*>(pixels);
+            for(int row=0;row<r.height;++row)
+                std::memcpy(dst+size_t(row)*b.dibWidth*4,image.pixels.data()+size_t(row)*stride,stride);
+        }else
+#endif
         std::memcpy(pixels,image.pixels.data(),image.pixels.size());
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+        localbake::Timings::record(diagnostics.copy,copyStart);
+        diagnostics.copyBytes+=image.pixels.size();
+#endif
 #ifdef CATCURSOR_DESKTOP_PROBE
         markProbeFrame(pixels,r.width,image.request.yaw);
 #endif
@@ -155,11 +224,34 @@ class Atlas {
 #endif
 public:
 #ifdef CATCURSOR_NATIVE_FULL
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+    struct Diagnostics {
+        localbake::Timings disk;
+        std::vector<double> memoryHit,draw,dib,copy,detach;
+        size_t copyBytes=0,diskHits=0,dibReused=0;
+    } diagnostics;
+#endif
     std::unique_ptr<localbake::Store> bake;
     bool enableBake(const std::wstring& folder){
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+        if(bake){
+            const auto start=localbake::Timings::Clock::now();
+            diagnostics.diskHits+=bake->hits;
+            bake.reset();
+            localbake::Timings::record(diagnostics.detach,start);
+        }
+#else
         bake.reset();
+#endif
         if(folder.empty())return true;
-        try{bake=std::make_unique<localbake::Store>(folder);return true;}
+        try{
+            bake=std::make_unique<localbake::Store>(folder
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+                ,&diagnostics.disk
+#endif
+            );
+            return true;
+        }
         catch(...){return false;}
     }
 #ifdef CATCURSOR_EXPERIMENTAL_GPU
@@ -188,6 +280,9 @@ public:
         while(cacheBytes>maxBytes)evict(oldest());
     }
     void releaseFrames(){
+#ifdef CATCURSOR_NATIVE_FULL
+        spareTurn={};
+#endif
 #if defined(CATCURSOR_NATIVE_DEVON) || defined(CATCURSOR_NATIVE_FULL)
         turning=nullptr;
 #endif
@@ -265,13 +360,23 @@ public:
         live2d::Request key{id,int(std::lround(scale*10000)),yaw,clip};
 #ifdef CATCURSOR_NATIVE_FULL
         bool reusable=bake&&localbake::resolve(key);
+        id=key.frame;
         yaw=key.yaw;
+#endif
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+        const auto lookupStart=localbake::Timings::Clock::now();
 #endif
         for(unsigned i=0;i<capacity;++i){
             auto& b=cache[i];
             if(b.id==id&&b.scale==key.scale/10000.&&b.yaw==yaw){
                 stopPending(channel);
                 b.lastUse=++useClock;
+#ifdef CATCURSOR_NATIVE_FULL
+                if(yaw==live2d::authoredYaw&&channel==0)spareTurn={};
+#endif
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+                localbake::Timings::record(diagnostics.memoryHit,lookupStart);
+#endif
                 ++liveHits;return &b;
             }
         }
@@ -283,16 +388,32 @@ public:
             &&!reusable
 #endif
             ;
+#ifdef CATCURSOR_NATIVE_FULL
+        TurnBuffer displaced;
+        if(changed&&turning)
+            displaced={turning->retained,turning->dibPixels,turning->dibWidth,turning->dibHeight};
+#endif
         if(changed&&turning)evict(*turning);
         if(!moving&&channel==0)turning=nullptr;
 #ifdef CATCURSOR_NATIVE_FULL
         live2d::Image image;
         if(!reusable||!bake->load(key,image)){
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+            const auto start=localbake::Timings::Clock::now();
+#endif
             image=worker.draw(key);
+#ifdef CATCURSOR_CACHE_DIAGNOSTICS
+            localbake::Timings::record(diagnostics.draw,start);
+#endif
             if(reusable)bake->enqueue(image);
         }
-        auto& result=import(image);
-        if(moving&&!reusable)turning=&result;
+        auto& result=import(image,moving&&!reusable);
+        if(moving&&!reusable){
+            // Save only one retired surface. A Layer can still own it until
+            // its next submission, so import requires exclusive ownership.
+            spareTurn=std::move(displaced);
+            turning=&result;
+        }else if(!moving&&channel==0)spareTurn={};
 #else
         auto image=worker.draw(key);
         auto& result=import(image);

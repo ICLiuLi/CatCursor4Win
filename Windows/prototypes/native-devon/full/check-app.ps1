@@ -22,8 +22,8 @@ try{
         & $cc @flags -municode "$root/Windows/tests/fixture-process.cpp" "$brand.o" -luser32 -o "$brand-fixture.exe"
         Assert-ToolSuccess fixture
     }
-    Copy-Item "$out/CatCursor.exe" 'CatCursor.exe' -Force
-    Copy-Item 'meowse-fixture.exe' 'Meowse.exe' -Force
+    Copy-Item 'legacy-fixture.exe' 'CatCursor.exe' -Force
+    Copy-Item "$out/Meowse.exe" 'Meowse.exe' -Force
     $env:MEOWSE_TEST_FIXTURES=$case
     & $cc @flags -DCATCURSOR_FULL -DCATCURSOR_RENDER_WORKER -DCATCURSOR_NATIVE_FULL -DCATCURSOR_UNIFIED_PACKAGE "$root/Windows/tests/verify-runtime.cpp" @libs -o verify-runtime.exe
     Assert-ToolSuccess runtime
@@ -31,12 +31,12 @@ try{
     Assert-ToolSuccess runtime
     & $cc @flags -municode "$root/Windows/tests/verify-updates.cpp" "$out/tinfl.o" -lbcrypt -lwinhttp -lversion -o verify-updates.exe
     Assert-ToolSuccess updates
-    $digest=(Get-FileHash "$out/CatCursor-Windows-x64.zip").Hash.ToLowerInvariant()
+    $digest=(Get-FileHash "$out/Meowse-Windows-x64.zip").Hash.ToLowerInvariant()
     & .\verify-updates.exe --unified-package $out $digest
     Assert-ToolSuccess unifiedPackage
     if($CompatibilityAsset){
         $compat="$out/v1-upgrade"
-        $digest=(Get-FileHash "$compat/CatCursor-Windows-x64-Full.zip").Hash.ToLowerInvariant()
+        $digest=(Get-FileHash "$compat/Meowse-Windows-x64-Full.zip").Hash.ToLowerInvariant()
         & .\verify-updates.exe --full-package $compat $digest
         Assert-ToolSuccess compatibilityAsset
     }
@@ -58,8 +58,15 @@ try{
         Assert-ToolSuccess modes
         for($i=0;$i -lt 100 -and !(Test-Path "$test/installed.pass");$i++){Start-Sleep -Milliseconds 200}
         if(!(Test-Path "$test/installed.pass")){throw "Low-power installation fixture failed in $test"}
-        Write-Output "PASS install low $fps, persist, switch FPS, reuse cache without startup"
+        Write-Output "PASS install low $fps clears both cache segments, persist, switch FPS, reuse cache without startup"
     }
+    $test=(New-Item -ItemType Directory -Path "update-cache-$([guid]::NewGuid().ToString('N').Substring(0,8))").FullName
+    Copy-Item -LiteralPath verify-modes.exe -Destination "$test/fixture.exe"
+    & "$test/fixture.exe" --replace 60
+    Assert-ToolSuccess updateCache
+    for($i=0;$i -lt 100 -and !(Test-Path "$test/installed.pass");$i++){Start-Sleep -Milliseconds 200}
+    if(!(Test-Path "$test/installed.pass")){throw "Update cache fixture failed in $test"}
+    Write-Output 'PASS same-version replacement clears cache on installation launch'
 }finally{
     $env:MEOWSE_TEST_FIXTURES=$previous
     Pop-Location

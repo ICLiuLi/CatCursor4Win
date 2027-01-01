@@ -15,7 +15,7 @@ std::wstring readArgumentDirectory(const wchar_t* root,const wchar_t* path){
 
 void checkFeedSelection(){
     const Version installed{1,5,0};
-    const Version latest{2,4,1};
+    const Version latest{1,5,1};
     const std::atomic<bool> cancelled{false};
     int legacyCalls=0;
     auto select=[&](const ReleaseSource& active,Version successor,bool missing,bool broken){
@@ -135,10 +135,13 @@ int wmain(int argc,wchar_t** argv){
             const bool full=command==L"--full-package";
             checkFeedSelection();
             checkMetadata();
-            const auto path=readArgumentDirectory(argv[2],full?L"CatCursor-Windows-x64-Full.zip":L"CatCursor-Windows-x64.zip");
+            const auto edition=full?Edition::Full:Edition::Base;
+            const auto name=wide(meowseSource.package(edition));
+            const auto path=readArgumentDirectory(argv[2],name.c_str());
             ZipReader reader(path);
             reader.input.seekg(0,std::ios::end);
             Release release;
+            release.source=&meowseSource;
             release.bytes=uint64_t(reader.input.tellg());
             reader.input.seekg(0);
             release.digest="sha256:"+std::string(argv[3],argv[3]+wcslen(argv[3]));
@@ -148,7 +151,7 @@ int wmain(int argc,wchar_t** argv){
             std::wstring stage;
             unpack(reader,release,output,stage,cancelled,percent);
             auto product=readProduct(stage);
-            expect(product.recognized && product.edition==(full?Edition::Full:Edition::Base) && percent==100,"package product");
+            expect(product.recognized && product.meowse && product.edition==edition && percent==100,"Meowse package product");
             expect(DeleteFileW(stage.c_str()),"clean verified output");
             std::cout<<"PASS release metadata, repository selection and Windows package verification\n";
             return 0;

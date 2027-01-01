@@ -7,15 +7,31 @@ struct Contour {
     using Field=std::vector<float>;
     Field field[9],all,raw,tmp;
     std::vector<int> links;
+    // Conservative half-open bounds of cells touched by each part.
+    struct Bounds{int x0,y0,x1,y1;};
+    Bounds bounds[9];
     int w,h;float l,t,step;
     static float join(float a,float b,float k){
         float d=std::max(0.f,k-std::abs(a-b));return std::min(a,b)-d*d/(4*k);
     }
-    void blur(Field& f,int passes){
+    void blur(Field& f,int passes,int part=-1){
         tmp.resize(w*h);
+        int first=w+1,last=w*(h-1)-1;
+        if(part>=0){
+            auto& box=bounds[part];
+            if(box.y0>=box.y1)return;
+            // Each separable pass reaches one row above/below. At a row
+            // boundary the original flat horizontal filter can cross rows.
+            const bool wrap=box.x0<=passes||box.x1>=w-passes;
+            const int pad=wrap?2*passes:passes;
+            box={wrap?0:box.x0-passes,std::max(0,box.y0-pad),
+                 wrap?w:box.x1+passes,std::min(h,box.y1+pad)};
+            first=std::max(first,box.y0*w);
+            last=std::min(last,box.y1*w);
+        }
         while(passes-->0){
-            for(int i=1;i<w*h-1;i++)tmp[i]=(f[i-1]+2*f[i]+f[i+1])*.25f;
-            for(int i=w+1;i<w*(h-1)-1;i++)f[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])*.25f;
+            for(int i=first-w;i<last+w;i++)tmp[i]=(f[i-1]+2*f[i]+f[i+1])*.25f;
+            for(int i=first;i<last;i++)f[i]=(tmp[i-w]+2*tmp[i]+tmp[i+w])*.25f;
         }
     }
     void solve(const Body& b,const Pose& m,float scale){
@@ -24,6 +40,7 @@ struct Contour {
         l=std::floor((b.x0-9)/step)*step;t=std::floor((b.y0-9)/step)*step;
         w=int((b.x1+9-l)/step)+2;h=int((b.y1+9-t)/step)+2;
         for(auto& f:field)f.assign(w*h,8.f);
+        for(auto& box:bounds)box={w,h,0,0};
         int n=high?48:24;
         V dir[48];for(int i=0;i<n;i++)dir[i]={std::cos(i*turn/n),std::sin(i*turn/n)};
         // The eight coarse support directions are identical for all solids.
@@ -35,7 +52,8 @@ struct Contour {
         };
         const auto dx0=directions(0,true),dx1=directions(4,true);
         const auto dy0=directions(0,false),dy1=directions(4,false);
-        auto hull=[&](Field& f,const Shape& a,const Shape& c,float k,float inset){
+        auto hull=[&](int part,const Shape& a,const Shape& c,float k,float inset){
+                auto& f=field[part];
                 float edge[48];
                 for(int i=0;i<n;i++){
                     V d=dir[i];auto dist=[&](const Shape& s){return xy(s.p,d)+std::sqrt(s.a*d.x*d.x+2*s.b*d.x*d.y+s.c*d.y*d.y);};
@@ -43,6 +61,9 @@ struct Contour {
                 }
                 int x0=std::max(0,int((-edge[n/2]-l-8)/step)),x1=std::min(w,int((edge[0]-l+8)/step)+2);
                 int y0=std::max(0,int((-edge[3*n/4]-t-8)/step)),y1=std::min(h,int((edge[n/4]-t+8)/step)+2);
+                if(x0>=x1||y0>=y1)return;
+                auto& box=bounds[part];
+                box={std::min(x0,box.x0),std::min(y0,box.y0),std::max(x1,box.x1),std::max(y1,box.y1)};
                 V mid=(a.p+c.p)*.5f;
                 auto bound=[](const Shape& s){return std::sqrt(std::max(s.a,s.c)+std::abs(s.b));};
                 float r=std::max(bound(a),bound(c))+.5f*len(a.p-c.p);
@@ -78,7 +99,7 @@ struct Contour {
         };
         for(auto& g:b.groups){
             for(int j=g.first;j<std::max(g.first+1,g.last);j++)
-                hull(field[g.part],b.solids[j],b.solids[std::min(j+1,g.last)],g.part>=1&&g.part<=4&&j+1==g.last?2.5f:0,0);
+                hull(g.part,b.solids[j],b.solids[std::min(j+1,g.last)],g.part>=1&&g.part<=4&&j+1==g.last?2.5f:0,0);
         }
         float down=(1-smooth(17,24,m.pelvis.y-m.root.y))*(1-smooth(.2f,.6f,std::abs(m.roll)));
         if(down>.02f&&(classic(b.breed)||b.breed==Breed::longhair)){
@@ -87,13 +108,13 @@ struct Contour {
             auto height=[&](int i){return std::max(0.f,foot(i).center.y-m.root.y-5);};
             for(int i=0;i<4;i++){
                 for(int j=i+1;j<4;j++)
-                    hull(field[0],foot(i),foot(j),0,14*(1-down)+1.2f*std::max(height(i),height(j))+(i==0&&j==1?separation*36:0));
-                if(i<2&&m.up>.05f)hull(field[0],b.solids[high?10:5],foot(i),0,14*(1-down*m.up)+1.2f*height(i)+separation*11);
+                    hull(0,foot(i),foot(j),0,14*(1-down)+1.2f*std::max(height(i),height(j))+(i==0&&j==1?separation*36:0));
+                if(i<2&&m.up>.05f)hull(0,b.solids[high?10:5],foot(i),0,14*(1-down*m.up)+1.2f*height(i)+separation*11);
             }
         }
         const float k=.5f+4.5f*(1-down)*(1-b.style().limb*.72f);
         auto passes=[&](float r){return int(std::round(2*r*r/(step*step)));};
-        for(int i=1;i<=4;i++)blur(field[i],passes(1.1f));
+        for(int i=1;i<=4;i++)blur(field[i],passes(1.1f),i);
         all.resize(w*h);
         for(int i=0;i<w*h;i++){
             float torso=field[0][i],head=field[6][i],v=join(torso,head,4);
@@ -108,12 +129,22 @@ struct Contour {
         }
         blur(all,1);
     }
-    template<class Fn>void trace(const Field& f,float iso,int passes,Fn emit){
-        links.assign(w*h*2,-1);
+    template<class Fn>void trace(const Field& f,float iso,int passes,Fn emit,int part=-1){
+        Bounds box{0,0,w,h};
+        if(part>=0){
+            box=bounds[part];
+            if(box.y0>=box.y1)return;
+            // Include cells straddling the boundary and preserve scan order.
+            box={std::max(0,box.x0-1),std::max(0,box.y0-1),
+                 std::min(w,box.x1+1),std::min(h,box.y1+1)};
+        }
+        const int first=2*box.y0*w,last=2*box.y1*w;
+        links.resize(w*h*2);
+        std::fill(links.begin()+first,links.begin()+last,-1);
         const auto level=_mm_set1_ps(iso);
-        for(int y=0;y<h-1;y++)for(int i=y*w;i<(y+1)*w-1;i++){
+        for(int y=box.y0;y<box.y1-1;y++)for(int i=y*w+box.x0;i<y*w+box.x1-1;i++){
             // Seven cells need eight columns. Uniform blocks cannot cross iso.
-            if(i+7<(y+1)*w){
+            if(i+7<y*w+box.x1){
                 auto bits=[&](int p){return _mm_movemask_ps(_mm_cmplt_ps(_mm_loadu_ps(&f[p]),level));};
                 int signs=bits(i)|(bits(i+4)<<4)|(bits(i+w)<<8)|(bits(i+w+4)<<12);
                 if(signs==0||signs==65535){i+=6;continue;}
@@ -128,7 +159,7 @@ struct Contour {
             }
         }
         Path path,buf;
-        for(int j=0;j<2*w*h;j++)if(links[j]>=0){
+        for(int j=first;j<last;j++)if(links[j]>=0){
             path.clear();
             for(int k=j;links[k]>=0;){
                 int i=k/2,vert=k&1;
@@ -198,7 +229,7 @@ struct Contour {
                     for(int q=i-1;q>=j;q--){int a=q%n;strip.push_back(p[a]-normal[a]*(opacity[a]*(std::max(.85f,1/g.z)+limb*.38f)));}
                     g.fill(strip,b.style().rim);
                 }
-            });
+            },part);
         }
     }
 };

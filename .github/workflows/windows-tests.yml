@@ -22,6 +22,9 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
       - name: Set up LLVM-MinGW
         shell: pwsh
         run: |
@@ -36,11 +39,15 @@ jobs:
         shell: pwsh
         run: |
           $toolchain = Join-Path $env:RUNNER_TEMP 'llvm-mingw-20261215-ucrt-x86_64'
+          .\Windows\tests\technical\T01\run.ps1
+          .\Windows\tests\technical\T02\run.ps1 -Toolchain $toolchain
           .\Windows\build.ps1 -Toolchain $toolchain -Test -CompatibilityAsset
+          .\Windows\tests\technical\T03\run.ps1 -Toolchain $toolchain -SwitchOnly
+          .\Windows\tests\technical\E03\run.ps1 -Toolchain $toolchain
       - name: Keep the verified packages
         uses: actions/upload-artifact@v4
         with:
-          name: CatCursor-Windows-x64
+          name: Meowse-Windows-x64
           path: |
-            dist/native-realtime-full/CatCursor-Windows-x64.zip
-            dist/native-realtime-full/v1-upgrade/CatCursor-Windows-x64-Full.zip
+            dist/native-realtime-full/Meowse-Windows-x64.zip
+            dist/native-realtime-full/v1-upgrade/Meowse-Windows-x64-Full.zip

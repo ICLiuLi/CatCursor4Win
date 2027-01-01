@@ -58,16 +58,99 @@ inline constexpr Motion motions[]={
 using Key=std::array<float,189>;
 class Rig{
     std::vector<Key> frames;
+    static uint32_t word(const unsigned char* p){
+        uint32_t value;std::memcpy(&value,p,4);return value;
+    }
+    static void unpack(void* dst,size_t size,const unsigned char* data,size_t bytes){
+        if(tinfl_decompress_mem_to_mem(dst,size,data,bytes,TINFL_FLAG_PARSE_ZLIB_HEADER)!=size)
+            throw std::runtime_error("Invalid motion stream");
+    }
+    template<class Consume>
+    static void unpackChunks(const unsigned char* data,size_t bytes,size_t expected,Consume consume){
+        std::array<unsigned char,TINFL_LZ_DICT_SIZE> ring;
+        tinfl_decompressor inflater;
+        tinfl_init(&inflater);
+        size_t total=0;
+        for(;;){
+            const size_t offset=total%ring.size();
+            size_t input=bytes,output=ring.size()-offset;
+            const auto result=tinfl_decompress(&inflater,data,&input,ring.data(),ring.data()+offset,&output,
+                TINFL_FLAG_PARSE_ZLIB_HEADER);
+            if(output>expected-total || (result!=TINFL_STATUS_DONE &&
+               (result!=TINFL_STATUS_HAS_MORE_OUTPUT || !output)))break;
+            consume(ring.data()+offset,output);
+            total+=output;
+            data+=input;bytes-=input;
+            if(result==TINFL_STATUS_DONE){
+                if(total==expected && !bytes)return;
+                break;
+            }
+        }
+        throw std::runtime_error("Invalid motion stream");
+    }
+    static unsigned expectedRows(Breed breed){
+        unsigned rows=0;
+        for(auto m:motions)if(breedFor(m.first)==breed)rows=unsigned(m.base+m.count*m.variants);
+        return rows;
+    }
 public:
+#ifdef CATCURSOR_VERIFY_MOTION
+    bool sameKeys(const Rig& other)const{
+        return frames.size()==other.frames.size()&&
+            !std::memcmp(frames.data(),other.frames.data(),frames.size()*sizeof(Key));
+    }
+#endif
     void load(const unsigned char* data,size_t bytes,Breed breed=Breed::devon){
-        if(bytes<8||std::memcmp(data,"DV01",4))throw std::runtime_error("Invalid cat motion");
-        uint32_t count;std::memcpy(&count,data+4,4);
-        unsigned expected=0;
-        for(auto m:motions)if(breedFor(m.first)==breed)expected=unsigned(m.base+m.count*m.variants);
-        if(!expected||count!=expected)throw std::runtime_error("Motion count");
+        if(bytes<=8)throw std::runtime_error("Truncated motion");
+        const size_t count=word(data+4);
+        if(!count||count!=expectedRows(breed))throw std::runtime_error("Motion count");
         frames.resize(count);
-        if(tinfl_decompress_mem_to_mem(frames.data(),count*sizeof(Key),data+8,bytes-8,TINFL_FLAG_PARSE_ZLIB_HEADER)!=count*sizeof(Key))
-            throw std::runtime_error("cat motion could not be unpacked");
+        if(!std::memcmp(data,"DV01",4))return unpack(frames.data(),count*sizeof(Key),data+8,bytes-8);
+        if(std::memcmp(data,"DV02",4))throw std::runtime_error("Invalid cat motion");
+        auto dst=reinterpret_cast<unsigned char*>(frames.data());
+        size_t row=0,col=0;
+        unsigned char value=0;
+        unpackChunks(data+8,bytes-8,count*sizeof(Key),[&](const unsigned char* chunk,size_t length){
+            // The inflater's dictionary holds deltas. Write restored bytes
+            // directly to the final pose table as each column arrives.
+            for(size_t i=0;i<length;++i){
+                value+=chunk[i];
+                dst[row*sizeof(Key)+col]=value;
+                if(++row==count){row=0;++col;value=0;}
+            }
+        });
+    }
+    struct Source{const unsigned char* data;size_t size;};
+    template<class Fetch> void loadResource(Breed breed,Fetch fetch){
+        const auto [data,bytes]=fetch(breed);
+        if(bytes<4||std::memcmp(data,"DP02",4))return load(data,bytes,breed);
+        if(bytes<=20)throw std::runtime_error("Truncated motion patch");
+        const unsigned count=word(data+4),base=word(data+8),changes=word(data+12);
+        if(base>=unsigned(breed)||count!=expectedRows(breed)||changes>count)
+            throw std::runtime_error("Invalid motion patch metadata");
+        const auto parent=fetch(Breed(base));
+        if(parent.size<=8||std::memcmp(parent.data,"DV02",4)||word(parent.data+4)!=count||
+            std::memcmp(parent.data+parent.size-4,data+16,4))
+            throw std::runtime_error("Mismatched motion base");
+        load(parent.data,parent.size,Breed(base));
+        if(!changes)return;
+        constexpr size_t stride=sizeof(Key)+4;
+        std::array<unsigned char,stride> record;
+        size_t filled=0;
+        unpackChunks(data+20,bytes-20,changes*stride,[&](const unsigned char* chunk,size_t length){
+            // A record can straddle two inflater chunks.
+            while(length){
+                const size_t take=std::min(stride-filled,length);
+                std::memcpy(record.data()+filled,chunk,take);
+                chunk+=take;length-=take;filled+=take;
+                if(filled==stride){
+                    const unsigned row=word(record.data());
+                    if(row>=count)throw std::runtime_error("Motion patch row");
+                    std::memcpy(&frames[row],record.data()+4,sizeof(Key));
+                    filled=0;
+                }
+            }
+        });
     }
     Pose sample(int id,float yaw)const{
         for(const auto& m:motions)if(id>=m.first&&id<m.first+m.dirs*m.count){

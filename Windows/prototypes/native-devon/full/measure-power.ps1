@@ -1,12 +1,13 @@
 # Hardware-specific, run after build.ps1 -Full. No desktop duplication during
 # wattage runs. The app and DWM still submit and composite the moving overlays.
-param([string]$Toolchain,[string]$Directory="$PSScriptRoot/../../../../dist/native-realtime-full")
+param([string]$Toolchain,[string]$Directory="$PSScriptRoot/../../../../dist/native-realtime-full",[string]$Executable)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../../../..").Path
 if(!$Toolchain){$Toolchain="$root/dist/tight-follow-toolchain/llvm-mingw-20261215-ucrt-x86_64"}
 $cc="$Toolchain/bin/x86_64-w64-mingw32-clang++.exe"
 $dir=(New-Item -ItemType Directory -Path (Join-Path $Directory ("watts-"+(Get-Date -Format 'yyyyMMdd-HHmmss')))).FullName
-Copy-Item "$Directory/CatCursor.exe" $dir
+if(!$Executable){$Executable="$Directory/Meowse.exe"}
+Copy-Item -LiteralPath $Executable -Destination "$dir/CatCursor.exe"
 & $cc -std=c++20 -O2 -static "$PSScriptRoot/meter.cpp" -lpdh -o "$dir/meter.exe"
 if($LASTEXITCODE){throw 'Sensor tool build failed'}
 Push-Location $dir

@@ -196,21 +196,24 @@ struct Renderer{
 };
 }
 namespace live2d {
+inline tabby::Rig::Source motionSource(tabby::Breed breed){
+#ifdef CATCURSOR_NATIVE_FULL
+    const int resource=102+int(breed)*10;
+#else
+    const int resource=102;
+#endif
+    auto r=FindResourceW(nullptr,MAKEINTRESOURCEW(resource),RT_RCDATA);
+    require(r!=nullptr,"Missing motion");
+    auto data=LockResource(LoadResource(nullptr,r));require(data!=nullptr,"Motion");
+    return {static_cast<const unsigned char*>(data),SizeofResource(nullptr,r)};
+}
 class Worker {
     tabby::Renderer renderer;
     uint64_t frames=0,micros=0;
     int active=-1;
     void load(tabby::Breed breed){
         if(active==int(breed))return;
-#ifdef CATCURSOR_NATIVE_FULL
-        const int resource=102+int(breed)*10;
-#else
-        const int resource=102;
-#endif
-        auto r=FindResourceW(nullptr,MAKEINTRESOURCEW(resource),RT_RCDATA);
-        require(r!=nullptr,"Missing motion");
-        auto data=LockResource(LoadResource(nullptr,r));require(data!=nullptr,"Motion");
-        renderer.rig.load(static_cast<const unsigned char*>(data),SizeofResource(nullptr,r),breed);
+        renderer.rig.loadResource(breed,motionSource);
         active=int(breed);
     }
 public:

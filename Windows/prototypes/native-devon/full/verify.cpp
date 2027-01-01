@@ -1,7 +1,42 @@
+#define CATCURSOR_VERIFY_MOTION
 #include "main.cpp"
 #include <iostream>
 #include <filesystem>
 #include <set>
+
+static void verifyTables(){
+    // Compare the complete decoded tables, including rarely sampled strike variants.
+    for(const auto& option:coatOptions){
+        const auto breed=static_cast<tabby::Breed>(option.coat);
+        auto source=std::filesystem::path(__FILE__).parent_path()/(std::string(option.key)+".motion");
+        std::ifstream file(source,std::ios::binary);
+        check(bool(file));
+        std::vector<unsigned char> data(std::istreambuf_iterator<char>{file},{});
+        tabby::Rig plain,packed;
+        plain.load(data.data(),data.size(),breed);
+        packed.loadResource(breed,live2d::motionSource);
+        check(plain.sameKeys(packed));
+        auto embedded=live2d::motionSource(breed);
+        std::vector<unsigned char> broken(embedded.data,embedded.data+embedded.size);
+        auto reject=[&](){
+            try{
+                packed.loadResource(breed,[&](tabby::Breed b){
+                    return b==breed?tabby::Rig::Source{broken.data(),broken.size()}:live2d::motionSource(b);
+                });
+            }catch(const std::runtime_error&){return;}
+            throw std::runtime_error("Corrupt motion accepted");
+        };
+        if(!std::memcmp(embedded.data,"DP02",4)){
+            broken[16]^=1;reject();broken[16]^=1;
+            broken[8]=255;reject();broken[8]=embedded.data[8];
+        }
+        broken.pop_back();reject();broken.push_back(embedded.data[embedded.size-1]);
+        broken.back()^=1;reject();broken.back()^=1;
+        broken.push_back(0);reject();
+        broken.resize(7);reject();
+    }
+    std::cout<<"PASS all motion tables byte-for-byte, invalid base, truncation and invalid trailers\n";
+}
 
 static void playback(Coat breed){
     // Drive the actual app state machine on a synthetic clock. No system input.
@@ -40,11 +75,13 @@ static void playback(Coat breed){
 int main(int argc,char** argv){
     try{
         check(argc==2||argc==3);
+        verifyTables();
         for(int id:{102,112,122,132,142,105}){
             auto resource=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
             check(resource&&SizeofResource(nullptr,resource)>1024);
             auto magic=static_cast<const char*>(LockResource(LoadResource(nullptr,resource)));
-            check(magic&&memcmp(magic,id==105?"MZ":"DV01",id==105?2:4)==0);
+            check(magic&&(id==105?!memcmp(magic,"MZ",2):
+                !memcmp(magic,"DV02",4)||!memcmp(magic,"DP02",4)));
         }
         live2d::Worker worker;worker.init();
         // An ordered fingerprint per rendered image for comparing two builds

@@ -1175,7 +1175,7 @@ struct App {
     }
     std::wstring bakeDirectory()const{
         if(benchmark)return (std::filesystem::current_path()/L"test-cache").wstring();
-        return installation::join(installStorage.active,L"RenderCache");
+        return installation::join(installStorage.active,rendercache::folderName);
     }
     void warning(const wchar_t* message){
         if(benchmark)throw std::runtime_error("Requested benchmark mode unavailable");
@@ -1855,6 +1855,11 @@ struct UpdateLaunch {
     std::wstring previous;
     bool enableStartup=false,remember=false,internal=false;
     int lowFps=0;
+#ifdef CATCURSOR_NATIVE_FULL
+    bool clearCacheAfterInstallation()const{
+        return !ready || !helper || rendercache::clearInstalled();
+    }
+#endif
 };
 
 UpdateLaunch updateLaunchArguments(){
@@ -1958,6 +1963,9 @@ int WINAPI wWinMain(HINSTANCE instance,HINSTANCE,LPWSTR args,int){
                 MessageBoxW(nullptr,L"无法开始更新，请检查安装目录的写入权限。",L"猫猫光标",MB_OK|MB_ICONWARNING);
                 return 1;
             }
+#ifdef CATCURSOR_NATIVE_FULL
+            if(!launch.clearCacheAfterInstallation())return 1;
+#endif
             App app;
             app.benchmark=benchmark;app.benchmarkHz=benchmarkHz;
 #ifdef CATCURSOR_NATIVE_FULL

@@ -10,7 +10,8 @@ if(!$Toolchain){$Toolchain="$root/dist/tight-follow-toolchain/llvm-mingw-2026121
 $tools=(Resolve-Path "$Toolchain/bin").Path
 $folder=if($ExperimentalGpu){'native-gpu-lab'}elseif($Full){'native-realtime-full'}else{'native-devon'}
 $out=(New-Item -ItemType Directory -Force "$root/dist/$folder").FullName
-$exe=if($Full){"$out/CatCursor.exe"}else{"$out/Meowse-Devon.exe"}
+$appName=if($production){'Meowse'}elseif($Full){'CatCursor'}else{'Meowse-Devon'}
+$exe="$out/$appName.exe"
 function Assert-BuildSuccess([string]$stage){if($LASTEXITCODE){throw "$stage failed with exit code $LASTEXITCODE"}}
 Push-Location $native
 try{
@@ -29,16 +30,22 @@ try{
             Assert-BuildSuccess composition
             $rc+="`n161 RCDATA `"$($out.Replace('\','/'))/coat.cso`"`n162 RCDATA `"$($out.Replace('\','/'))/present.cso`"`n"
         }
-        $rc=$rc.Replace('../../dist/native-full/frames.bin',"$PSScriptRoot/full/black.motion".Replace('\','/')).Replace('../../dist/native-full/CatCursorUpdate.exe',"$out/CatCursorUpdate.exe".Replace('\','/'))
+        $breeds=@('black','orange','silver','devon','longhair')
+        $packed="$out/motion"
+        $packArgs=@("$PSScriptRoot/full/pack-motion.py",$packed)+$breeds
+        if(Get-Command py -ErrorAction SilentlyContinue){ & py -3 @packArgs }
+        else{ & python @packArgs }
+        Assert-BuildSuccess packMotion
+        $rc=$rc.Replace('../../dist/native-full/frames.bin',"$packed/black.motion".Replace('\','/')).Replace('../../dist/native-full/CatCursorUpdate.exe',"$out/CatCursorUpdate.exe".Replace('\','/'))
         $id=112
-        foreach($name in 'orange','silver','devon','longhair'){
-            $rc+="`n$id RCDATA `"$($PSScriptRoot.Replace('\','/'))/full/$name.motion`"`n"
+        foreach($name in $breeds[1..($breeds.Count-1)]){
+            $rc+="`n$id RCDATA `"$($packed.Replace('\','/'))/$name.motion`"`n"
             $id+=10
         }
     }
     $rc|Set-Content "$out/app.rc" -Encoding utf8NoBOM
     $rcFlags=@('--codepage=65001','-I',$native,'-D','CATCURSOR_FULL','-i',"$out/app.rc",'-O','coff')
-    if($production){$rcFlags+=@('-D','CATCURSOR_UNIFIED_PACKAGE')}
+    if($production){$rcFlags+=@('-D','CATCURSOR_UNIFIED_PACKAGE','-D','CATCURSOR_BRAND_MEOWSE')}
     & "$tools/x86_64-w64-mingw32-windres.exe" @rcFlags -o "$out/app.o"
     Assert-BuildSuccess resource
     & "$tools/x86_64-w64-mingw32-clang.exe" -O2 -c third_party/miniz_tinfl.c -o "$out/tinfl.o"
@@ -47,7 +54,7 @@ try{
     $flags=@('-std=c++20','-O3','-s','-static','-DUNICODE','-D_UNICODE','-DWINVER=0x0A00','-D_WIN32_WINNT=0x0A00',
         '-DCATCURSOR_FULL','-DCATCURSOR_RENDER_WORKER','-DCATCURSOR_RENDER_LIVE',"-I$PSScriptRoot","-I$native")
     $flags+=if($Full){'-DCATCURSOR_NATIVE_FULL'}else{'-DCATCURSOR_NATIVE_DEVON'}
-    if($production){$flags+='-DCATCURSOR_UNIFIED_PACKAGE'}
+    if($production){$flags+=@('-DCATCURSOR_UNIFIED_PACKAGE','-DCATCURSOR_BRAND_MEOWSE')}
     $libs=@("$out/tinfl.o",'-luser32','-lgdi32','-lshell32','-lole32','-lwindowscodecs','-lshcore','-luuid','-lwinhttp','-lbcrypt','-lversion','-lcomctl32','-lwtsapi32','-lpsapi','-ladvapi32')
     if($Full){$libs+='-lcabinet'}
     if($ExperimentalGpu){$flags+='-DCATCURSOR_EXPERIMENTAL_GPU';$libs+=@('-ld3d11','-ldcomp','-ldxgi')}
@@ -61,7 +68,7 @@ try{
     if(!$dlls -or ($dlls -match 'node|skia')){throw 'Unexpected renderer imports'}
     if(!$ExperimentalGpu -and ($dlls -match 'd3d11|dcomp|dxgi|d3dcompiler')){throw 'GPU dependency in CPU build'}
     $dlls|Set-Content "$out/imports.txt"
-    $zip=if($production){"$out/CatCursor-Windows-x64.zip"}elseif($Full){"$out/CatCursor-Windows-x64-Full.zip"}else{"$out/Meowse-Devon-x64.zip"}
+    $zip=if($production){"$out/Meowse-Windows-x64.zip"}elseif($Full){"$out/CatCursor-Windows-x64-Full.zip"}else{"$out/Meowse-Devon-x64.zip"}
     $licenses=@("$root/LICENSE","$native/third_party/THIRD-PARTY-NOTICES.txt","$native/third_party/miniz-LICENSE.txt")
     Compress-Archive -LiteralPath (@($exe)+$licenses) -DestinationPath $zip -Force
     if($CompatibilityAsset){
@@ -70,9 +77,9 @@ try{
         $compat=(New-Item -ItemType Directory -Force "$out/v1-upgrade").FullName
         & "$tools/x86_64-w64-mingw32-windres.exe" @rcFlags -D CATCURSOR_COMPAT_FULL_ASSET -o "$compat/app.o"
         Assert-BuildSuccess compatibilityResource
-        & $cxx @flags -mwindows -municode "$out/main.o" "$compat/app.o" @libs -o "$compat/CatCursor.exe"
+        & $cxx @flags -mwindows -municode "$out/main.o" "$compat/app.o" @libs -o "$compat/Meowse.exe"
         Assert-BuildSuccess compatibilityLink
-        Compress-Archive -LiteralPath (@("$compat/CatCursor.exe")+$licenses) -DestinationPath "$compat/CatCursor-Windows-x64-Full.zip" -Force
+        Compress-Archive -LiteralPath (@("$compat/Meowse.exe")+$licenses) -DestinationPath "$compat/Meowse-Windows-x64-Full.zip" -Force
     }
     Get-Item $exe,$zip|Select-Object Name,Length
     if($Full -and ($Test -or $Measure -or $Preview)){
@@ -111,7 +118,7 @@ try{
             }
         }finally{Pop-Location}
         if($Power){
-            $watts=& "$PSScriptRoot/full/measure-power.ps1" -Toolchain $Toolchain -Directory $out | Tee-Object -FilePath "$out/watts.log"
+            $watts=& "$PSScriptRoot/full/measure-power.ps1" -Toolchain $Toolchain -Directory $out -Executable $exe | Tee-Object -FilePath "$out/watts.log"
             & "$PSScriptRoot/full/summarize-modes.ps1" -Directory $out -Power $watts[-1]
         }elseif($Full){& "$PSScriptRoot/full/summarize-modes.ps1" -Directory $out}
         else{& "$PSScriptRoot/summarize.ps1" -Directory $out}
