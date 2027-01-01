@@ -248,9 +248,12 @@ async function bakeCoat(coat) {
             for(const [i,state] of breed.cycle.entries()){
                 await bakeRest('sleep'+i,onRestSurface(state.sleep));
                 await bakeRest('turn'+i,onRestSurface(state.turn));
-                const board=breed.perched?{board:()=>1}:{};
-                await bakeWake(i,onRestSurface({...silverRest.wakeClip(state.base,state.phase,false,coat),...board}),
-                    onRestSurface({...silverRest.wakeClip(state.base,state.phase,true,coat),...board}));
+                const wake=slow=>{
+                    let source=silverRest.wakeClip(state.base,state.phase,slow,coat);
+                    if(breed.wakeTail)source=breed.wakeTail(source);
+                    return onRestSurface(breed.perched?{...source,board:()=>1}:source);
+                };
+                await bakeWake(i,wake(false),wake(true));
             }
             if(breed.perched){
                 const restFrames=table.slice(restFirst);

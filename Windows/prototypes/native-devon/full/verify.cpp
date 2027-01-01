@@ -43,11 +43,18 @@ static void verifyPerch(){
     rig.loadResource(tabby::Breed::devon,live2d::motionSource);
     const auto& board=tabby::boardSurface();
     check(tabby::len(board[0]+board[2]-board[1]-board[3])<.001f);
+    tabby::Body rollBody;
     for(auto clip:{devon_turn0,devon_turn1}){
         for(int i=0;i<clip.count;++i){
-            const auto pose=rig.sample(clip.first+i,0);
+            const int id=clip.first+i;
+            const auto pose=rig.sample(id,0);
             for(const auto& leg:pose.legs)
                 check(leg.foot.y+pose.height>=tabby::boardHeight+1.7f);
+            rollBody.solve(pose,false,id);
+            float torsoBottom=100.f;
+            for(const auto& shape:rollBody.solids)if(shape.part==0)
+                torsoBottom=std::min(torsoBottom,shape.center.y-std::sqrt(shape.yy));
+            check(std::abs(torsoBottom+pose.height-tabby::boardHeight)<.01f);
         }
     }
     for(auto clip:{devon_followFromProne,devon_jumpAfterWake}){

@@ -178,10 +178,11 @@ struct Contour {
             emit(path);
         }
     }
-    void details(Canvas& g,const Body& b){
+    void details(Canvas& g,const Body& b,float foldedPaws=0){
         for(auto group:b.groups)if(group.rim){
             int part=group.part,mask=1<<part;
             float limb=part<5?b.style().limb:0;
+            const float reveal=limb>0?foldedPaws:0.f;
             bool ear=part>=7;
             if(ear)mask|=64;
             if(part==6)mask|=384;
@@ -204,11 +205,23 @@ struct Contour {
                     }
                     if(weight<=0)continue;
                     float diff=sum/weight-other;
-                    if(diff<=-.4f-limb)continue;
-                    opacity[i]=smooth(ear?5:part==6?.8f:.6f-1.55f*limb,ear?14:part==6?5:3.6f-1.45f*limb,diff)
-                        *smooth(.8f-.6f*limb,2.6f-.6f*limb,depth)*(ear?1-smooth(7,15,len(v-b.tips[part-7])):1);
+                    if(diff>-.4f-limb)
+                        opacity[i]=smooth(ear?5:part==6?.8f:.6f-1.55f*limb,ear?14:part==6?5:3.6f-1.45f*limb,diff)
+                            *smooth(.8f-.6f*limb,2.6f-.6f*limb,depth)*(ear?1-smooth(7,15,len(v-b.tips[part-7])):1);
+                    if(reveal>0){
+                        // Follow the visible paw's edge, where it overlaps the
+                        // coat. Leave the buried end of each leg unmarked.
+                        const V inside=v-normal[i]*.9f;
+                        float pawDepth=-1e9f;
+                        for(int j=group.first;j<=group.last;++j)
+                            pawDepth=std::max(pawDepth,b.solids[j].depth(inside.x,inside.y));
+                        const float occlusion=b.depth(inside,mask);
+                        const float paw=1-smooth(4,12,len(v-b.solids[group.last].p));
+                        opacity[i]=std::max(opacity[i],reveal*paw*smooth(.25f,2.f,pawDepth-occlusion)*
+                            smooth(.8f,2.1f,depth));
+                    }
                 }
-                int k=std::max(1,int(2.6f/step+.5f));
+                int k=std::max(1,int(lerp(2.6f,1.9f,reveal)/step+.5f));
                 for(int op:{1,-1,-1,1,0,0}){
                     for(int i=0;i<n;i++){
                         float u=op?opacity[i]:0;
@@ -223,11 +236,11 @@ struct Contour {
                     if(opacity[i%n]<=.04f){i++;continue;}
                     int j=i;float length=0,peak=0;
                     while(i<n+start&&opacity[i%n]>.04f){length+=len(p[i%n]-p[(i+1)%n]);peak=std::max(peak,opacity[i%n]);i++;}
-                    if(length<=9-3*limb||peak<=.45f)continue;
+                    if(length<=9-3*limb-2.5f*reveal||peak<=.45f-.10f*reveal)continue;
                     Path strip;
                     for(int q=j;q<i;q++)strip.push_back(p[q%n]);
                     for(int q=i-1;q>=j;q--){int a=q%n;strip.push_back(p[a]-normal[a]*(opacity[a]*(std::max(.85f,1/g.z)+limb*.38f)));}
-                    g.fill(strip,b.style().rim);
+                    g.fill(strip,b.style().rim,1-.24f*reveal);
                 }
             },part);
         }

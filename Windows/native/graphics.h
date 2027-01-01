@@ -7,13 +7,13 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
+struct Clip {int first, dirs, count;};
+#include "clips.h"
 #ifdef CATCURSOR_RENDER_WORKER
 #include <memory>
 #include "live_frames.h"
 #endif
 using Microsoft::WRL::ComPtr;
-struct Clip {int first, dirs, count;};
-#include "clips.h"
 struct Frame {int x,y,w,h,offset,length;};
 static_assert(sizeof(Frame)==24);
 inline void check(bool ok) { if(!ok) throw std::runtime_error("Windows operation failed"); }

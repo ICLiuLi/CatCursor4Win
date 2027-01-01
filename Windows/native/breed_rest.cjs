@@ -29,12 +29,17 @@ function settleToSleep(base,asleep){
     });
 }
 
-function sleepCycle(coat,bases,durations,board=()=>0){
+function sleepCycle(coat,bases,durations,board=()=>0,customRoll){
     const phases=bases.map((_,i)=>1+durations.slice(0,i).reduce((a,b)=>a+b,0));
     return bases.map((base,i)=>{
         const next=bases[(i+1)%bases.length],duration=durations[i];
         const phase=i===bases.length-1?1-duration%1:phases[i];
         const turn=motion(duration,t=>{
+            if(customRoll){
+                const p=customRoll.pose(i===0?t:1-t);
+                p.fx.phase=(1+(phase+t*duration)%1)/3;
+                return p;
+            }
             const rollingOnBack=next.root.roll>base.root.roll;
             const p=blend(base,next,(t-.12)/.76);
             // Let the far paws fold first. On the return, the lower paws
@@ -59,22 +64,16 @@ function sleepCycle(coat,bases,durations,board=()=>0){
             const transfer=(rollingOnBack?1:-1)*(baseRoll>2?2.5:5);
             p.root.x+=transfer*weightShift*Math.cos(restYaw+p.root.yaw);
             p.root.z-=transfer*weightShift*Math.sin(restYaw+p.root.yaw);
-            if(coat==='devon'){
-                // The fully rotated rig can put a low paw below the board
-                // even when its interpolated target is above it.
-                const model=CatRig.solve(p);
-                const lowest=Math.min(...['legFL','legFR','legBL','legBR'].map(leg=>model[leg].foot.y));
-                p.root.y+=Math.max(0,3-lowest)*smooth(t/.12)*smooth((1-t)/.12);
-            }
             p.fx.phase=(1+(phase+t*duration)%1)/3;
             return p;
         },{
-            adjustTail:(t,yaw)=>t===0||t===1?restTail:
+            adjustTail:(t,yaw)=>customRoll?customRoll.tail(t,yaw):t===0||t===1?restTail:
                 silver.blendRestTail(base,next,smooth(t),yaw,coat),
             board,
         });
         return {
-            sleep:{...loop(base,phases[i]),board}, turn, phase:(phases[i]-1)%1,
+            sleep:{...loop(base,phases[i]),board,adjustTail:customRoll?(_,yaw)=>customRoll.tail(0,yaw):undefined},
+            turn, phase:(phases[i]-1)%1,
             base,
         };
     });
@@ -131,7 +130,54 @@ function backPose(base,variant){
 
 const devonBack=backPose(devonCurl,false);
 const onBoard=()=>1;
-const devonCycle=sleepCycle('devon',[devonCurl,devonBack],[3,3],onBoard);
+const devonFoldedPaws={
+    legFL:{x:10,y:2,z:10,curl:.92},legFR:{x:-1,y:2,z:11,curl:1},
+    legBL:{x:11,y:3,z:-2,curl:.9},legBR:{x:-1,y:2,z:-8,curl:1},
+};
+const devonPawTiming=[
+    ['legFR',.015,.19,.43,.88],
+    ['legBR',.04,.23,.49,.92],
+    ['legFL',.13,.40,.30,.82],
+    ['legBL',.18,.46,.36,.87],
+];
+function devonSleepRoll(t){
+    const roll=smooth((t-.15)/.70);
+    const p=CatPose.lerp(devonCurl,devonBack,roll);
+    const lean=Math.sin(Math.PI*roll)**2;
+    // Move the shoulder and hip together across the contact side.
+    p.root.x+=3*lean*Math.cos(restYaw);
+    p.root.z-=3*lean*Math.sin(restYaw);
+    p.head=blend({head:devonCurl.head},{head:devonBack.head},(t-.19)/.64).head;
+    for(const [leg,first,last,release,settled] of devonPawTiming){
+        const folded=blend({paw:devonCurl[leg]},{paw:devonFoldedPaws[leg]},(t-first)/(last-first)).paw;
+        const loose=blend({paw:folded},{paw:devonBack[leg]},(t-release)/(settled-release)).paw;
+        p[leg]=loose;
+    }
+    return p;
+}
+function devonSleepTail(t,yaw){
+    const sweep=smooth((t-.10)/.56)*(1-smooth((t-.74)/.26));
+    return (tail,radius)=>{
+        const segments=tail.slice(1).map((point,i)=>{
+            const prev=tail[i],u=i/(tail.length-2);
+            return {
+                length:Math.hypot(point.x-prev.x,point.y-prev.y,point.z-prev.z),
+                // Leave the hip toward the front and let the tip curl in last.
+                heading:yaw+1.20-1.95*u-.25*sweep*smooth(u),
+            };
+        });
+        restTail(tail,radius,segments);
+    };
+}
+function blendDevonSleepTail(tail,radius,original,yaw,amount){
+    const settled=tail.map(point=>({...point}));
+    devonSleepTail(0,yaw)(settled,radius);
+    original(tail,radius);
+    for(const [i,point] of tail.entries())for(const axis of ['x','y','z'])
+        point[axis]+=(settled[i][axis]-point[axis])*amount;
+}
+const devonCycle=sleepCycle('devon',[devonCurl,devonBack],[3,3],onBoard,
+    {pose:devonSleepRoll,tail:devonSleepTail});
 
 const turnYaw=Math.atan2(boardOrigin.x,boardOrigin.z)-restYaw;
 const landingTurn=landingYaw-restYaw;
@@ -335,7 +381,8 @@ const devon={
     lookLeft:perched({...headTurn(-1),adjustTail:()=>undefined}),
     lookRight:perched({...headTurn(1),adjustTail:()=>undefined}),
     doze:perched({...settleToSleep(devonProne,devonCurl),board:onBoard,
-        adjustTail:t=>(tail,r)=>restTail(tail,r,undefined,smooth(t/.74))}),
+        adjustTail:(t,yaw)=>(tail,r)=>blendDevonSleepTail(tail,r,
+            (points,radius)=>restTail(points,radius,undefined,smooth(t/.74)),yaw,smooth(t/.74))}),
     followFromSit:getUp(devonSit,.60),
     followFromProne:motion(.83,(t,yaw)=>landing(devonProne,t,yaw),
         {board:landingBoard,height:landingHeight,
@@ -345,6 +392,11 @@ const devon={
     cycle:devonCycle,
     boardApproach:takeoffAt/landedAt*climbSeconds/ascentSeconds,
     perched,
+    wakeTail:(source)=>({...source,adjustTail:(t,yaw)=>{
+        const original=source.adjustTail(t,yaw);
+        const amount=1-smooth(t/.20);
+        return amount?(tail,radius)=>blendDevonSleepTail(tail,radius,original??restTail,yaw,amount):original;
+    }}),
     boardExit:{
         x:boardOrigin.x+Math.sin(restYaw)*boardExitDistance,
         z:boardOrigin.z+Math.cos(restYaw)*boardExitDistance,

@@ -183,7 +183,12 @@ struct Renderer{
             });
         });
         PET_MARK(Fill);
-        face(g,body,m);contour.details(g,body);effects(g,m,body,true);
+        float foldedPaws=0;
+        for(auto clip:{devon_turn0,devon_turn1})if(id>=clip.first&&id<clip.first+clip.count){
+            const float phase=float(id-clip.first)/(clip.count-1);
+            foldedPaws=smooth(0,.10f,phase)*smooth(0,.10f,1-phase);
+        }
+        face(g,body,m);contour.details(g,body,foldedPaws);effects(g,m,body,true);
         if(body.fold>0){
             V knee=project(m.legs[2].knee),toe=project(m.legs[2].toe);
             Path line{knee+V{1,-4}};
