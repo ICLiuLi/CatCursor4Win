@@ -44,7 +44,7 @@ try{
     Assert-ToolSuccess ui
     & .\verify-ui.exe $case
     Assert-ToolSuccess ui
-    & $cc @flags -DCATCURSOR_FULL -DCATCURSOR_RENDER_WORKER -DCATCURSOR_NATIVE_FULL "$root/Windows/tests/verify-update-ui.cpp" @libs -o verify-ui-full.exe
+    & $cc @flags -DCATCURSOR_FULL -DCATCURSOR_RENDER_WORKER -DCATCURSOR_NATIVE_FULL -DCATCURSOR_UNIFIED_PACKAGE -DCATCURSOR_BRAND_MEOWSE "$root/Windows/tests/verify-update-ui.cpp" @libs -o verify-ui-full.exe
     Assert-ToolSuccess fullDialog
     & .\verify-ui-full.exe $out
     Assert-ToolSuccess fullDialog

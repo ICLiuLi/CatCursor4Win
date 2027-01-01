@@ -33,7 +33,7 @@ class Dialog {
 #endif
     }
 
-    HWND title=nullptr,meta=nullptr,brand=nullptr,sourceLink=nullptr,caption=nullptr,progressLabel=nullptr;
+    HWND title=nullptr,meta=nullptr,brand=nullptr,sourceLink=nullptr,cacheNotice=nullptr,caption=nullptr,progressLabel=nullptr;
     HMODULE rich=nullptr;
     HFONT titleFont=nullptr,bodyFont=nullptr,smallFont=nullptr;
     HICON icon=nullptr;
@@ -52,8 +52,8 @@ class Dialog {
             if(old)DeleteObject(old);
         };
         font(titleFont,21,FW_BOLD);font(bodyFont,15,FW_NORMAL);font(smallFont,14,FW_NORMAL);
-        for(HWND h:{title,meta,caption,text,primary,secondary,sourceLink,progressLabel}){
-            HFONT f=h==title?titleFont:h==meta||h==sourceLink||h==progressLabel?smallFont:bodyFont;
+        for(HWND h:{title,meta,caption,text,primary,secondary,sourceLink,cacheNotice,progressLabel}){
+            HFONT f=h==title?titleFont:h==meta||h==sourceLink||h==cacheNotice||h==progressLabel?smallFont:bodyFont;
             SendMessageW(h,WM_SETFONT,reinterpret_cast<WPARAM>(f),TRUE);
         }
         HICON next=static_cast<HICON>(LoadImageW(GetModuleHandleW(nullptr),MAKEINTRESOURCEW(101),IMAGE_ICON,px(48),px(48),LR_DEFAULTCOLOR));
@@ -66,20 +66,19 @@ class Dialog {
         RECT rc{};GetClientRect(window,&rc);
         int w=rc.right,h=rc.bottom,margin=px(24),inner=w-2*margin;
         bool downloading=state==State::downloading;
-        bool narrow=w<px(495);
-        int bottom=h-px(56),start=px(127);
+        int bottom=h-px(56),footer=bottom-px(48),start=px(127);
         auto place=[](HWND c,int x,int y,int w,int h){MoveWindow(c,x,y,std::max(1,w),std::max(1,h),TRUE);};
         place(brand,margin,px(20),px(48),px(48));
         place(title,margin+px(64),px(16),inner-px(64),px(32));
         place(meta,margin+px(64),px(49),inner-px(64),px(25));
         place(caption,margin,px(87),inner,px(38));
-        place(text,margin,start,inner,bottom-start-px(downloading?56:18));
-        place(bar,margin,bottom-px(34),inner-px(68),px(10));
-        place(progressLabel,w-margin-px(62),bottom-px(41),px(62),px(24));
+        place(text,margin,start,inner,footer-start-px(downloading?56:18));
+        place(bar,margin,footer-px(34),inner-px(68),px(10));
+        place(progressLabel,w-margin-px(62),footer-px(41),px(62),px(24));
         place(secondary,w-margin-px(92),bottom,px(92),px(35));
         place(primary,w-margin-px(239),bottom,px(136),px(35));
-        place(sourceLink,margin,bottom+px(6),inner-px(252),px(25));
-        ShowWindow(sourceLink,narrow?SW_HIDE:SW_SHOW);
+        place(sourceLink,margin,footer,inner,px(24));
+        place(cacheNotice,margin,footer+px(24),inner,px(24));
         InvalidateRect(window,nullptr,TRUE);
     }
     void writeNotes(){
@@ -290,7 +289,7 @@ class Dialog {
         case WM_SIZE:self->layout();return 0;
         case WM_GETMINMAXINFO:{
             auto mm=reinterpret_cast<MINMAXINFO*>(lp);
-            mm->ptMinTrackSize={self->px(390),self->px(292)};
+            mm->ptMinTrackSize={self->px(390),self->px(340)};
             return 0;
         }
         case WM_DPICHANGED:{
@@ -303,7 +302,7 @@ class Dialog {
         case WM_PAINT:{
             PAINTSTRUCT paint{};auto dc=BeginPaint(w,&paint);
             RECT r{};GetClientRect(w,&r);
-            for(int y:{self->px(76),int(r.bottom)-self->px(69)}){
+            for(int y:{self->px(76),int(r.bottom)-self->px(117)}){
                 RECT rule{self->px(24),y,r.right-self->px(24),y+1};
                 FillRect(dc,&rule,GetSysColorBrush(COLOR_3DFACE));
             }
@@ -312,7 +311,8 @@ class Dialog {
         case WM_CTLCOLORSTATIC:{
             auto dc=reinterpret_cast<HDC>(wp);
             SetBkColor(dc,GetSysColor(COLOR_WINDOW));
-            bool muted=GetSysColor(COLOR_WINDOW)==RGB(255,255,255)&&reinterpret_cast<HWND>(lp)==self->meta;
+            auto item=reinterpret_cast<HWND>(lp);
+            bool muted=GetSysColor(COLOR_WINDOW)==RGB(255,255,255)&&(item==self->meta||item==self->cacheNotice);
             SetTextColor(dc,muted?RGB(74,86,102):GetSysColor(COLOR_WINDOWTEXT));
             return reinterpret_cast<LRESULT>(GetSysColorBrush(COLOR_WINDOW));
         }
@@ -384,7 +384,7 @@ public:
         UINT dx=96,dy=96;
         GetDpiForMonitor(MonitorFromPoint(cursor,MONITOR_DEFAULTTONEAREST),MDT_EFFECTIVE_DPI,&dx,&dy);
         dpi=dx?dx:96;
-        const int width=std::min(px(580),int(work.right-work.left)),height=std::min(px(492),int(work.bottom-work.top));
+        const int width=std::min(px(580),int(work.right-work.left)),height=std::min(px(540),int(work.bottom-work.top));
         window=CreateWindowExW(WS_EX_DLGMODALFRAME,cls.lpszClassName,
             switchingEdition()?L"更新为完整包":L"检查更新",WS_OVERLAPPED|WS_CAPTION|WS_SYSMENU|WS_THICKFRAME|WS_CLIPCHILDREN,
             (work.left+work.right-width)/2,(work.top+work.bottom-height)/2,width,height,parent,nullptr,instance,this);
@@ -409,6 +409,8 @@ public:
             SendMessageW(text,EM_AUTOURLDETECT,FALSE,0);
         }
         sourceLink=control(0,WC_LINK,WS_TABSTOP,110);
+        cacheNotice=control(0,L"STATIC",SS_NOPREFIX,0);
+        SetWindowTextW(cacheNotice,L"更新或重新安装会清空低功耗模式的本地缓存。");
         bar=control(0,PROGRESS_CLASSW,PBS_SMOOTH,0);
         progressLabel=control(0,L"STATIC",SS_RIGHT,0);
         primary=control(0,L"BUTTON",WS_TABSTOP|BS_PUSHBUTTON,IDOK);

@@ -49,6 +49,14 @@ struct DialogTest {
         auto body=read(d.text);
         require(body.find(L"1.4.4")!=body.npos&&body.find(L"**")==body.npos&&body.find(L"https")==body.npos&&body.find(L"旧版说明")==body.npos);
         require(read(d.primary)==L"下载并更新");
+        auto checkNotice=[&]{
+            RECT link{},notice{},button{};
+            require(GetWindowRect(d.sourceLink,&link)&&GetWindowRect(d.cacheNotice,&notice)&&GetWindowRect(d.primary,&button));
+            require(link.left==notice.left&&link.bottom<=notice.top&&notice.bottom<=button.top);
+            require((GetWindowLongPtrW(d.sourceLink,GWL_STYLE)&WS_VISIBLE)!=0);
+            require(read(d.cacheNotice)==L"更新或重新安装会清空低功耗模式的本地缓存。");
+        };
+        checkNotice();
         snapshot(d.window,dir/"update.bmp");
         d.savePortable=true;d.checked();require(read(d.primary)==L"选择保存位置");
 #ifdef CATCURSOR_UNIFIED_PACKAGE
@@ -64,6 +72,7 @@ struct DialogTest {
 #endif
         d.current=d.found.front().version;d.checked();
         require(read(d.primary)==L"重新下载"&&read(d.title)==L"已是最新版本");
+        checkNotice();
         d.current={1,4,3};d.percent=56;d.configure(Dialog::State::downloading,L"正在下载 v1.4.5",L"下载完成后会校验安装包并自动重启。取消下载不会影响当前版本。",nullptr,L"取消");
         require(read(d.progressLabel)==L"56%");
         require(SendMessageW(d.bar,PBM_GETPOS,0,0)==56);
@@ -81,6 +90,7 @@ struct DialogTest {
         RECT bounds{10,10,850,640};
         SendMessageW(d.window,WM_DPICHANGED,MAKELONG(144,144),reinterpret_cast<LPARAM>(&bounds));
         require(d.dpi==144);
+        checkNotice();
         snapshot(d.window,dir/"error.bmp");
         d.close();require(!d.window);
         d.show(nullptr);d.close();require(!d.window);
