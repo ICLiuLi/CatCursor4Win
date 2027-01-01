@@ -114,6 +114,57 @@ static void verifyPerch(){
     std::cout<<"PASS perch geometry, airborne clearance, forepaw-first landing, exit anchors and stride\n";
 }
 
+static void verifyDevonTransitions(){
+    tabby::Rig rig;
+    rig.loadResource(tabby::Breed::devon,live2d::motionSource);
+    auto shoulderSpan=[](const tabby::Pose& pose){
+        const auto axis=pose.chest-pose.pelvis;
+        return std::sqrt(tabby::dot(axis,axis));
+    };
+    auto verifySpan=[&](Clip clip,float limit,float yaw=0){
+        auto previous=shoulderSpan(rig.sample(clip.first,yaw));
+        for(int i=1;i<clip.count;++i){
+            const auto span=shoulderSpan(rig.sample(clip.first+i,yaw));
+            check(std::abs(span-previous)<limit);
+            previous=span;
+        }
+    };
+    for(auto clip:{devon_pawLeft,devon_pawRight,devon_pawBoth})
+        for(float yaw:{-tabby::pi/2,0.f,tabby::pi/2,tabby::pi})verifySpan(clip,2.5f,yaw);
+    for(auto clip:{devon_followFromProne,devon_jumpAfterWake})verifySpan(clip,5.5f);
+    for(auto clip:{devon_recover0,devon_recover1,devon_rearRecover0,devon_rearRecover1})verifySpan(clip,3.5f);
+
+    auto seam=[&](Clip from,Clip to){
+        const auto a=std::bit_cast<tabby::Key>(rig.sample(from.first+from.count-1,0));
+        const auto b=std::bit_cast<tabby::Key>(rig.sample(to.first,0));
+        // The first 165 channels contain the body's world-space geometry.
+        // Effect phases have their own loops, and can wrap at these seams.
+        for(int i=0;i<165;++i)check(std::abs(a[i]-b[i])<.001f);
+    };
+    seam(devon_sitDown,devon_sit);
+    seam(devon_sit,devon_lieDown);
+    seam(devon_lieDown,devon_prone);
+    seam(devon_prone,devon_doze);
+    seam(devon_doze,devon_sleep0);
+    seam(devon_sleep0,devon_turn0);
+    seam(devon_turn0,devon_sleep1);
+    seam(devon_sleep1,devon_turn1);
+    seam(devon_turn1,devon_sleep0);
+    const Clip wakePaths[][5]={
+        {devon_sleep0,devon_wake0,devon_recover0,devon_stretchRear0,devon_rearRecover0},
+        {devon_sleep1,devon_wake1,devon_recover1,devon_stretchRear1,devon_rearRecover1},
+    };
+    for(const auto& [sleep,wake,recover,rear,rearRecover]:wakePaths){
+        seam(sleep,wake);
+        seam(wake,recover);
+        seam(wake,rear);
+        seam(rear,rearRecover);
+        seam(recover,devon_jumpAfterWake);
+        seam(rearRecover,devon_jumpAfterWake);
+    }
+    std::cout<<"PASS Devon torso continuity and rest seams\n";
+}
+
 static void playback(Coat breed){
     // Drive the actual app state machine on a synthetic clock. No system input.
     Pet pet;pet.selectCoat(breed,0);pet.random.seed(123);pet.atlas.init();
@@ -153,6 +204,7 @@ int main(int argc,char** argv){
         check(argc==2||argc==3);
         verifyTables();
         verifyPerch();
+        verifyDevonTransitions();
         for(int id:{102,112,122,132,142,105}){
             auto resource=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
             check(resource&&SizeofResource(nullptr,resource)>1024);

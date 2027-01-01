@@ -343,10 +343,10 @@ const descentTrack=[
     [0,    0, boardY, 25,27,50, 0],
     [.28, 27, boardY, 27,24,44, .20],
     [.42, 51, boardY+4, 31,16,34, .39],
-    [.54, 79, 99, 34,8,25, .43],
-    [.69,103, 35, 32,5,22, .37],
-    [.78,112, 10, 31,8,27, .20],
-    [.86,120,  0, 28,17,36, .13],
+    [.54, 79, 99, 32,10,27, .43],
+    [.69,103, 35, 30,9,26, .36],
+    [.78,112, 10, 29,14,32, .22],
+    [.86,120,  0, 28,20,39, .12],
     [1,boardExitDistance,0,25,27,50,0],
 ];
 const descentPaws={
@@ -377,7 +377,7 @@ function landing(from,t,yaw){
         head:{pitch,y:head,z:29},
         tail:{lift:.12+.98*tailClear,side:.12,curlUp:.28+.95*tailClear,curlSide:.13,ground:0},
     });
-    const p=blend(blend(from,reach,t/.26),first,(t-.89)/.11);
+    const p=blend(blend(from,reach,t/.26),first,(t-.71)/.29);
     p.devonPlanted={};
     const boardRetarget=smooth(t/.17)*(1-smooth((t-.89)/.11));
     for(const [i,leg] of ['legFL','legFR','legBL','legBR'].entries()){
@@ -466,6 +466,17 @@ function devonGroundMotion(name,p,t){
         const strike=Math.sin(Math.PI*t)**2;
         p.pelvis.y-=1.5*strike;
         p.head.pitch+=.038*strike;
+        // Keep the chest's dipping angle and the original strike targets.
+        // A small draw-back of the body reads as anticipation before contact.
+        const axis=['x','y','z'];
+        const delta=axis.map(key=>p.chest[key]-p.pelvis[key]);
+        const standing=Math.hypot(...axis.map(key=>stand.chest[key]-stand.pelvis[key]));
+        const span=Math.hypot(...delta);
+        const scale=.82*((standing-2.5*strike)/span-1);
+        for(const [i,key] of axis.entries()){
+            p.chest[key]+=scale*delta[i];
+            p.head[key]+=scale*delta[i];
+        }
     }
     return p;
 }
@@ -478,11 +489,11 @@ const devonPlantedStretch=pose(stand,{
     tail:{lift:-.18,side:.4,curlSide:.48},
 });
 const devonFrontStretch=pose(devonPlantedStretch,{
-    pelvis:{x:0,y:36,z:-22,roll:0},chest:{y:7,z:17,roll:0},
-    head:{y:16,z:31,pitch:-.19,roll:0},eyes:{open:.76},
+    pelvis:{x:0,y:32,z:-19,roll:0},chest:{y:9,z:14,roll:0},
+    head:{y:18,z:29,pitch:-.19,roll:0},eyes:{open:.76},
 });
 const devonRearStretch=pose(devonFrontStretch,{
-    pelvis:{y:20,z:-19},chest:{y:28,z:25},head:{y:45,z:37,pitch:-.04},
+    pelvis:{y:21,z:-18},chest:{y:28,z:21},head:{y:45,z:33,pitch:-.04},
     legBL:{z:-36},legBR:{z:-37},
 });
 
