@@ -1,6 +1,6 @@
 <p align="center"><img src="Assets/MeowseIcon.png" width="88" alt="Meowse 图标"></p>
 <h1 align="center">Meowse · 猫猫光标</h1>
-<p align="center">桌面上住着个小家伙</p>
+<p align="center">一只会追着光标跑的小家伙</p>
 <p align="center"><a href="https://github.com/ICLiuLi/Meowse/releases/latest/download/Meowse-Windows-x64.zip">Windows 下载</a> · <a href="#从源码构建">从源码构建</a> · <a href="LICENSE">MIT 许可证</a></p>
 <p align="center"><img src="Assets/preview/chase-roll-yarn.gif" width="620" alt="银渐层追红点、打滚和推毛线球"></p>
 
