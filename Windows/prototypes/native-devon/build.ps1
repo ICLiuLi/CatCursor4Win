@@ -4,17 +4,31 @@ if($Power){$Full=$true;$Measure=$true}
 if($ExperimentalGpu -and (!$Full -or $TestUI -or $Test -or $Measure -or $Preview)){throw 'Use -Full -ExperimentalGpu only for the isolated compare120 experiment'}
 if($CompatibilityAsset -and (!$Full -or $ExperimentalGpu)){throw 'The compatibility asset requires the production build'}
 $production=$Full -and !$ExperimentalGpu
+if($production){
+    $Test=$true
+    $CompatibilityAsset=$true
+}
 $root=(Resolve-Path "$PSScriptRoot/../../..").Path
 $native="$root/Windows/native"
 if(!$Toolchain){$Toolchain="$root/dist/tight-follow-toolchain/llvm-mingw-20261215-ucrt-x86_64"}
-$tools=(Resolve-Path "$Toolchain/bin").Path
 $folder=if($ExperimentalGpu){'native-gpu-lab'}elseif($Full){'native-realtime-full'}else{'native-devon'}
 $out=(New-Item -ItemType Directory -Force "$root/dist/$folder").FullName
 $appName=if($production){'Meowse'}elseif($Full){'CatCursor'}else{'Meowse-Devon'}
 $exe="$out/$appName.exe"
+$packageDir=$out
+$lock=$null
 function Assert-BuildSuccess([string]$stage){if($LASTEXITCODE){throw "$stage failed with exit code $LASTEXITCODE"}}
 Push-Location $native
 try{
+    if($production){
+        $lock=[IO.File]::Open("$out/release-build.lock",'OpenOrCreate','Write','None')
+        $packages=@('Meowse-Windows-x64.zip','v1-upgrade/Meowse-Windows-x64-Full.zip')
+        foreach($package in $packages){[IO.File]::Delete("$out/$package")}
+        $packageDir=(New-Item -ItemType Directory -Path "$out/candidate-$([guid]::NewGuid().ToString('N'))").FullName
+        & "$root/Windows/tests/technical/T01/run.ps1"
+        & "$root/Windows/tests/technical/T02/run.ps1" -Toolchain $Toolchain
+    }
+    $tools=(Resolve-Path "$Toolchain/bin").Path
     $rc=(Get-Content app.rc -Raw).Replace('../../dist/native-full/frames.bin',"$PSScriptRoot/devon.motion".Replace('\','/')) -replace '(?m)^105 RCDATA .*',''
     $cxx="$tools/x86_64-w64-mingw32-clang++.exe"
     if($Full){
@@ -68,7 +82,7 @@ try{
     if(!$dlls -or ($dlls -match 'node|skia')){throw 'Unexpected renderer imports'}
     if(!$ExperimentalGpu -and ($dlls -match 'd3d11|dcomp|dxgi|d3dcompiler')){throw 'GPU dependency in CPU build'}
     $dlls|Set-Content "$out/imports.txt"
-    $zip=if($production){"$out/Meowse-Windows-x64.zip"}elseif($Full){"$out/CatCursor-Windows-x64-Full.zip"}else{"$out/Meowse-Devon-x64.zip"}
+    $zip=if($production){"$packageDir/Meowse-Windows-x64.zip"}elseif($Full){"$out/CatCursor-Windows-x64-Full.zip"}else{"$out/Meowse-Devon-x64.zip"}
     $licenses=@("$root/LICENSE","$native/third_party/THIRD-PARTY-NOTICES.txt","$native/third_party/miniz-LICENSE.txt")
     Compress-Archive -LiteralPath (@($exe)+$licenses) -DestinationPath $zip -Force
     if($CompatibilityAsset){
@@ -79,11 +93,12 @@ try{
         Assert-BuildSuccess compatibilityResource
         & $cxx @flags -mwindows -municode "$out/main.o" "$compat/app.o" @libs -o "$compat/Meowse.exe"
         Assert-BuildSuccess compatibilityLink
-        Compress-Archive -LiteralPath (@("$compat/Meowse.exe")+$licenses) -DestinationPath "$compat/Meowse-Windows-x64-Full.zip" -Force
+        $compatPackage=(New-Item -ItemType Directory -Force "$packageDir/v1-upgrade").FullName
+        Compress-Archive -LiteralPath (@("$compat/Meowse.exe")+$licenses) -DestinationPath "$compatPackage/Meowse-Windows-x64-Full.zip" -Force
     }
-    Get-Item $exe,$zip|Select-Object Name,Length
+    if(!$production){Get-Item $exe,$zip|Select-Object Name,Length}
     if($Full -and ($Test -or $Measure -or $Preview)){
-        & "$PSScriptRoot/full/check-app.ps1" -Toolchain $Toolchain -CompatibilityAsset:$CompatibilityAsset
+        & "$PSScriptRoot/full/check-app.ps1" -Toolchain $Toolchain -CompatibilityAsset:$CompatibilityAsset -PackageDirectory $packageDir
     }elseif($TestUI -or $Test -or $Preview -or $Measure){
         & $cxx @flags "$root/Windows/tests/verify-update-ui.cpp" "$out/app.o" @libs -o "$out/verify-ui.exe"
         Assert-BuildSuccess dialog
@@ -123,4 +138,32 @@ try{
         }elseif($Full){& "$PSScriptRoot/full/summarize-modes.ps1" -Directory $out}
         else{& "$PSScriptRoot/summarize.ps1" -Directory $out}
     }
-}finally{Pop-Location}
+    if($production){
+        & "$root/Windows/tests/motion-pack/check.ps1" -Toolchain $Toolchain
+        & "$root/Windows/tests/technical/T03/run.ps1" -Toolchain $Toolchain -SwitchOnly
+        & "$root/Windows/tests/technical/E03/run.ps1" -Toolchain $Toolchain
+        try{
+            foreach($package in $packages){[IO.File]::Move("$packageDir/$package","$out/$package")}
+        }catch{
+            foreach($package in $packages){[IO.File]::Delete("$out/$package")}
+            throw
+        }
+        Write-Output 'PASS Windows release tests'
+        $packages | ForEach-Object {Get-Item -LiteralPath "$out/$_" | Select-Object FullName,Length}
+    }
+}finally{
+    try{
+        if($lock){
+            foreach($package in $packages){
+                if($packageDir -ne $out){[IO.File]::Delete("$packageDir/$package")}
+            }
+            if($packageDir -ne $out){
+                if([IO.Directory]::Exists("$packageDir/v1-upgrade")){[IO.Directory]::Delete("$packageDir/v1-upgrade")}
+                [IO.Directory]::Delete($packageDir)
+            }
+        }
+    }finally{
+        if($lock){$lock.Dispose()}
+        Pop-Location
+    }
+}

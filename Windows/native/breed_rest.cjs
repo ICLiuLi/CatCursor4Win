@@ -432,6 +432,16 @@ function devonGroundMotion(name,p,t){
         p.head.pitch-=.045;
     }
     if(walk||run||pushing){
+        if(run){
+            // Keep the long back's silhouette stable through the gallop.
+            // The shoulder pitch and separate paw trajectories carry the stride.
+            const relaxedSpan=stand.chest.z-stand.pelvis.z;
+            const span=p.chest.z-p.pelvis.z;
+            const correction=.44*(span-relaxedSpan);
+            p.chest.z-=correction;
+            p.pelvis.z+=correction;
+            p.head.z-=correction;
+        }
         const stride=run||name==='pushRun'?1.12:1.04;
         for(const leg of ['legFL','legFR','legBL','legBR']){
             if(pushing&&frontPaws.includes(leg))continue;

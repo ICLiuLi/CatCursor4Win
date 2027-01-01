@@ -11,9 +11,9 @@
 在 Windows x64 上用 PowerShell 7 运行。在 `-Toolchain` 后指定 LLVM-MinGW x64 UCRT 的解压目录。构建时还需要 Python 3（`py -3` 或 `python`），仅使用标准库。原始 DV01 动作文件保留在源码目录，构建脚本将压缩表和差异表写入输出目录的 `motion` 文件夹，打包后由 C++ 按块解压到姿势表。
 
 ```powershell
-.\Windows\build.ps1 -Toolchain 'C:\Tools\llvm-mingw-20261215-ucrt-x86_64' -Test
+.\Windows\build.ps1 -Toolchain 'C:\Tools\llvm-mingw-20261215-ucrt-x86_64'
 ```
 
-默认构建输出 `dist/native-realtime-full/CatCursor-Windows-x64.zip`。加 `-Test` 运行回归测试，`-Measure` 增加桌面合成测试。带有 Windows RAPL 和 NVIDIA NVML 的测试机可用 `-Power` 同时采集功耗。
+所有发布测试通过后生成 `dist/native-realtime-full/Meowse-Windows-x64.zip` 及兼容包。`-Measure` 增加桌面合成测试。带有 Windows RAPL 和 NVIDIA NVML 的测试机可用 `-Power` 同时采集功耗。
 
 [发布说明](RELEASING.md) · [性能报告](../../PERFORMANCE.md) · [使用说明](../../README.md)

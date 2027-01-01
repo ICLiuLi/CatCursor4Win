@@ -1,10 +1,11 @@
-param([string]$Toolchain,[switch]$CompatibilityAsset)
+param([string]$Toolchain,[switch]$CompatibilityAsset,[string]$PackageDirectory)
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path "$PSScriptRoot/../../../..").Path
 $native="$root/Windows/native"
 if(!$Toolchain){$Toolchain="$root/dist/tight-follow-toolchain/llvm-mingw-20261215-ucrt-x86_64"}
 $tools=(Resolve-Path "$Toolchain/bin").Path
 $out="$root/dist/native-realtime-full"
+if(!$PackageDirectory){$PackageDirectory=$out}
 $case=(New-Item -ItemType Directory -Force "$out/regression").FullName
 $cc="$tools/x86_64-w64-mingw32-clang++.exe"
 $rc="$tools/x86_64-w64-mingw32-windres.exe"
@@ -31,11 +32,11 @@ try{
     Assert-ToolSuccess runtime
     & $cc @flags -municode "$root/Windows/tests/verify-updates.cpp" "$out/tinfl.o" -lbcrypt -lwinhttp -lversion -o verify-updates.exe
     Assert-ToolSuccess updates
-    $digest=(Get-FileHash "$out/Meowse-Windows-x64.zip").Hash.ToLowerInvariant()
-    & .\verify-updates.exe --unified-package $out $digest
+    $digest=(Get-FileHash "$PackageDirectory/Meowse-Windows-x64.zip").Hash.ToLowerInvariant()
+    & .\verify-updates.exe --unified-package $PackageDirectory $digest
     Assert-ToolSuccess unifiedPackage
     if($CompatibilityAsset){
-        $compat="$out/v1-upgrade"
+        $compat="$PackageDirectory/v1-upgrade"
         $digest=(Get-FileHash "$compat/Meowse-Windows-x64-Full.zip").Hash.ToLowerInvariant()
         & .\verify-updates.exe --full-package $compat $digest
         Assert-ToolSuccess compatibilityAsset

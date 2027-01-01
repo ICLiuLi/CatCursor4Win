@@ -111,7 +111,7 @@
 
 ## 从源码构建
 
-使用 PowerShell 7、Python 3 和 [LLVM-MinGW x64 UCRT 工具链](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215)。Python 只用于构建时压缩动作资源。运行构建脚本会生成 Windows ZIP。加 `-Test` 运行回归测试。
+使用 PowerShell 7、Python 3 和 LLVM-MinGW x64 UCRT。正式构建会运行与 GitHub Actions 相同的 Windows 测试，全部通过后输出正式 ZIP。[LLVM-MinGW 工具链](https://github.com/mstorsjo/llvm-mingw/releases/tag/20261215)
 
 ```powershell
 .\Windows\build.ps1 -Toolchain 'C:\Tools\llvm-mingw-20261215-ucrt-x86_64'
