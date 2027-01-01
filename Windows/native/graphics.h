@@ -7,7 +7,7 @@
 #include <cstdint>
 #include <stdexcept>
 #include <vector>
-struct Clip {int first, dirs, count;};
+#include "clip.h"
 #include "clips.h"
 #ifdef CATCURSOR_RENDER_WORKER
 #include <memory>

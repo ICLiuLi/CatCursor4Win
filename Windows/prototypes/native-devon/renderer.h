@@ -1,4 +1,5 @@
 #pragma once
+#include "clips.h"
 #include "coat.h"
 #include "effects.h"
 #include "profile.h"

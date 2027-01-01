@@ -1,3 +1,7 @@
+#pragma once
+
+#include "clip.h"
+
 constexpr Clip black_walk{0,16,24};
 constexpr Clip black_run{384,16,20};
 constexpr Clip black_stretch{704,16,1};
