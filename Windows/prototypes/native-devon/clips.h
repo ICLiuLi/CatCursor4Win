@@ -188,7 +188,7 @@ constexpr double devon_stretchRear1Seconds = 1.215;
 constexpr Clip devon_rearRecover1{19006,1,23};
 constexpr double devon_rearRecover1Seconds = 0.7200000000000001;
 constexpr double devon_boardTop = 204.5;
-constexpr double devon_boardRight = 141.5;
+constexpr double devon_boardRight = 146;
 constexpr int longhairOffset = 19029;
 constexpr Clip longhair_walk{19029,16,24};
 constexpr Clip longhair_run{19413,16,20};

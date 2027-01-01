@@ -33,6 +33,8 @@ constexpr double rearStretchHoldAt=rearStretchPeak*rearStretchClipSeconds*rearSt
 constexpr double rearStretchRecoveryClipSeconds=rearStretchClipSeconds*rearStretchRecoveryScale;
 constexpr double rearStretchSeconds=rearStretchHoldAt+stretchHoldSeconds+(1-rearStretchRelease)*rearStretchRecoveryClipSeconds;
 constexpr double fastWakeLaunchSeconds=1.;
+constexpr double pursuitBlendSeconds=.4;
+constexpr double pursuitAcceleration=6000.; // DPI-normalized pixels per second squared.
 constexpr double followStepSeconds=.16;
 constexpr double lyingSeconds=20, dozeSeconds=1.1, sleepLoopSeconds=1, sleepTurnSeconds=2.1;
 constexpr double fastWakeCursorSpeed=200; // DPI-normalized pixels per second.
@@ -240,6 +242,7 @@ struct Pet {
     double dpi=1,x=0,y=0,angle=restYaw,phase=0,lastMove=0,actionTime=-10;
     double ballX=0,ballY=0,vx=0,vy=0,spin=0,released=-10;
     double travelSpeed=0,pushSpeed=0,pushPhase=0;
+    double pursuitBlendStart=-1,pursuitBlendSpeed=0;
     double stoppedAt=-1;
     double followAfter=-10,wakeCursorSpeed=0,wakeSampleTime=-1,wakeProgress=0,wakeFrameTime=0;
     double wakeHoldUntil=0;
@@ -265,19 +268,19 @@ struct Pet {
     Coat coat=Coat::Black;
 #endif
     bool drag=false;
-    enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, BoardRoll, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
+    enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, BoardRoll, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump, BoardLanding };
     BreedAction breedAction=BreedAction::None;
     int breedSleepIndex=0;
     double breedLeadFrom=0,breedLeadTo=0;
     Clip breedFollowClip{};
     double breedFollowSeconds=0;
-    bool jumpToSlow=false,stepIntoFollow=false,immediateBoardFollow=false;
+    bool jumpToSlow=false,stepIntoFollow=false;
     POINT last{},wakeCursor{};
     Clip action{};
     double duration=0;
 
     bool holdsPosition(double t) const {
-        return rejoining && t<followAfter;
+        return rejoining && (t<followAfter || breedAction==BreedAction::BoardLanding);
     }
     bool tracksDuring(Clip clip) const {
         return clip.first==black_roll.first ||
@@ -292,11 +295,21 @@ struct Pet {
         rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;
         breedAction=BreedAction::None;
     }
+    void blendIntoPursuit(double t){
+        pursuitBlendStart=t;
+        pursuitBlendSpeed=travelSpeed;
+        lastMove=t;
+    }
+    void speedUpSlowPursuit(double t){
+        rejoining=slowWakeFollow=false;
+        blendIntoPursuit(t);
+    }
     void resumeTracking(double t){
         finishRecovery();
         sleeping=seated=lyingDown=false;
         action=restClip={};duration=0;actionTime=-10;
-        lastMove=t;restStart=stoppedAt=-1;
+        restStart=stoppedAt=-1;
+        blendIntoPursuit(t);
     }
     void startSleepPose(double t){
         sleepPoseStart=t;
@@ -329,7 +342,6 @@ struct Pet {
         const auto& breed=*breedRest();
         const bool quick=tightFollow.applies(TightFollowAction::BoardExit);
         jumpToSlow=slow && !quick;
-        immediateBoardFollow=immediateBoardFollow || quick;
         startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds*(quick?.5:1.));
     }
     void startBoardRise(double t){
@@ -349,7 +361,6 @@ struct Pet {
             return;
         }
         const bool quickBoard=onBoard && tightFollow.applies(TightFollowAction::BoardExit);
-        immediateBoardFollow=onBoard && (skipRecovery || quickBoard);
         rejoining=true;slowWakeFollow=fastWakeLaunch=false;
         lastMove=t;restStart=-1;stoppedAt=-1;travelSpeed=0;
         wakeCursorSpeed=0;wakeSampleTime=-1;
@@ -476,11 +487,9 @@ struct Pet {
                     break;
                 }
                 if(fromFollow && breed.jump.count && action.first==breed.followProne.first){
-                    landOffBoard();
-                    if(immediateBoardFollow){
-                        resumeTracking(t);
-                        break;
-                    }
+                    jumpToSlow=false;
+                    breedAction=BreedAction::BoardLanding;
+                    break;
                 }
                 // Awake exits and fast wakes blend directly into normal tracking.
                 // Waiting to catch the pointer with a capped speed can keep the cat behind it.
@@ -495,26 +504,27 @@ struct Pet {
             break;
         case BreedAction::Jump:
             if(fast)jumpToSlow=false;
-            if(t>=followAfter){
-                landOffBoard();
-                if(immediateBoardFollow)resumeTracking(t);
-                else resumeBreedPursuit(t,jumpToSlow,jumpToSlow);
-            }
+            if(t>=followAfter)breedAction=BreedAction::BoardLanding;
+            break;
+        case BreedAction::BoardLanding:
+            if(fast)jumpToSlow=false;
             break;
         case BreedAction::None:
-            if(slowWakeFollow && fast){
-                slowWakeFollow=false;fastWakeLaunch=true;
-                followAfter=t-fastWakeLaunchSeconds;
-            }
+            if(slowWakeFollow && fast)speedUpSlowPursuit(t);
             break;
         }
     }
-    void landOffBoard(){
-        // Match the endpoint of the baked jump before the tracking controller takes over.
+    void landOffBoard(double t){
+        // Anchor the handoff to the presented frame. Input samples can finish
+        // the jump before the next render, especially at low refresh rates.
         const double scale=dpi*size/100.;
         const auto& breed=*breedRest();
         x+=breed.boardExitX*scale;
         y+=breed.boardExitY*scale;
+        angle=restYaw;
+        travelSpeed=0;
+        lastMove=t;
+        resumeBreedPursuit(t,jumpToSlow,true);
     }
 #endif
     void play(Clip clip,double seconds,double t){
@@ -571,6 +581,7 @@ struct Pet {
         stoppedAt=-1;
         if(tracksDuring(clip)){
             finishRecovery();
+            if(clip.first==black_spinFall.first)blendIntoPursuit(t);
             return;
         }
         const bool resumeAfterAction=clip.first==black_spinFall.first ||
@@ -657,11 +668,7 @@ struct Pet {
                 action={};duration=0;
                 fastWakeLaunch=true;
             }
-        }else if(t>=followAfter && fastChase){
-            slowWakeFollow=false;
-            fastWakeLaunch=true;
-            followAfter=t-fastWakeLaunchSeconds;
-        }
+        }else if(t>=followAfter && fastChase)speedUpSlowPursuit(t);
     }
     void drop(double t){
         if(!drag)return;
@@ -687,7 +694,7 @@ struct Pet {
         atlas.releaseFrames();
 #endif
         coat=selected;
-        action=restClip={};duration=0;restStart=-1;lastMove=t;stoppedAt=-1;
+        action=restClip={};duration=0;restStart=-1;lastMove=t;stoppedAt=pursuitBlendStart=-1;
         sleeping=seated=lyingDown=rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;
         breedAction=BreedAction::None;
     }
@@ -759,7 +766,10 @@ struct Pet {
     void updateScreen(POINT p,double t){
         p=restPointer(p);
         if(screen && (sleeping||seated||lyingDown) && (p.x!=last.x || p.y!=last.y))play(black_wake,wakeSeconds,t);
-        if(rejoining && tracksDuring(action))finishRecovery();
+        if(rejoining && tracksDuring(action)){
+            finishRecovery();
+            if(action.first==black_spinFall.first)blendIntoPursuit(t);
+        }
         sampleWakeCursor(p,t);
         if(screen && holdsPosition(t))p={LONG(std::round(x)),LONG(std::round(y))};
         auto monitor=MonitorFromPoint(p,MONITOR_DEFAULTTONEAREST);
@@ -768,6 +778,7 @@ struct Pet {
         if(!GetMonitorInfo(monitor,&info))return;
         UINT a=96,b=96;GetDpiForMonitor(monitor,MDT_EFFECTIVE_DPI,&a,&b);
         bool initial=screen==nullptr;
+        const double previousDpi=dpi;
         bool moved=monitor!=screen || !EqualRect(&area,&info.rcMonitor) || dpi!=a/96.;
         screen=monitor;area=info.rcMonitor;dpi=a/96.;
         cursorRadius=Laser::cursorRadius();
@@ -777,16 +788,20 @@ struct Pet {
         if(EnumDisplaySettings(info.szDevice,ENUM_CURRENT_SETTINGS,&mode) && mode.dmDisplayFrequency>1){
             refreshHz=int(std::min(mode.dmDisplayFrequency,DWORD(maxRefreshHz)));
         }
-        if(initial || (moved && !rejoining)){
+        if(initial){
             double s=dpi*size/100.;
             x=p.x+36*s;y=p.y-10*s;last=p;lastMove=t;
             bound(x,y,s);
             sleeping=seated=lyingDown=false;released=-10;stoppedAt=-1;vx=vy=travelSpeed=pushSpeed=0;
-            if(rejoining){rejoining=slowWakeFollow=fastWakeLaunch=stepIntoFollow=false;duration=0;}
-            breedAction=BreedAction::None;restClip={};
-            if(initial || !tracksDuring(action) || t-actionTime>=duration){
-                action={};duration=0;
-            }
+            finishRecovery();
+            pursuitBlendStart=-1;
+            action=restClip={};duration=0;
+        }else if(moved){
+            // Keep the screen-space position and physical speed across DPI changes.
+            travelSpeed*=previousDpi/dpi;
+            pushSpeed*=previousDpi/dpi;
+            pursuitBlendSpeed*=previousDpi/dpi;
+            if(!rejoining && pursuitBlendStart<0)blendIntoPursuit(t);
         }
         if(moved)restStart=-1;
     }
@@ -986,6 +1001,9 @@ struct Pet {
         int hz=maxRefreshHz;
         const auto* breed=breedRest();
         if(breed)sleeping=false;
+#ifdef CATCURSOR_FULL
+        if(breedAction==BreedAction::BoardLanding)landOffBoard(t);
+#endif
         if(holdsPosition(t)){
             clip=action;progress=(t-actionTime)/duration;
             if(breedAction==BreedAction::FrontStretch)progress=wakeProgress;
@@ -1008,7 +1026,7 @@ struct Pet {
         }else{
             restStart=-1;
             double ax=p.x-x,ay=p.y-y;
-            if((dx||dy||drag||rejoining) && std::hypot(ax,ay)>6*s &&
+            if((dx||dy||drag||rejoining||pursuitBlendStart>=0) && std::hypot(ax,ay)>6*s &&
                (!stepIntoFollow || t-followAfter>=1./60)){
                 double yaw=std::atan2(ax,ay/.55);
                 angle+=std::clamp(std::remainder(yaw-angle,tau),-14*dt,14*dt);
@@ -1019,6 +1037,7 @@ struct Pet {
             bound(tx,ty,s);
             const double response=drag?28:(tightFollow.enabled?32:15);
             double follow=1-std::exp(-dt*response);
+            const double distance=std::hypot(tx-x,ty-y);
             if(fastWakeLaunch){
                 // Blend into ordinary tracking even when the pointer is still far away.
                 const double launch=ease((t-followAfter)/fastWakeLaunchSeconds);
@@ -1027,13 +1046,24 @@ struct Pet {
                     rejoining=fastWakeLaunch=false;lastMove=t;
                 }
             }else if(rejoining){
-                double distance=std::hypot(tx-x,ty-y);
                 double ramp=ease((t-followAfter)/.22);
                 double limit=slowWakeFollow?slowWakeSpeed*dpi:1100*s;
                 if(distance>0)follow=std::min(follow,limit*dt/distance)*ramp;
                 const bool caught=slowWakeFollow?distance<=6*s && wakeCursorSpeed<=stopSpeed:distance<=60*s;
                 if(ramp>=1 && caught){
                     rejoining=slowWakeFollow=false;lastMove=t;
+                }
+            }
+            if(pursuitBlendStart>=0){
+                // Bound the ramp by acceleration when the pointer is far away.
+                const double elapsed=std::max(0.,t-pursuitBlendStart);
+                const double blend=ease(elapsed/pursuitBlendSeconds);
+                const double step=follow*distance,initial=pursuitBlendSpeed*s*dt;
+                const double maxStep=initial+pursuitAcceleration*dpi*elapsed*dt;
+                if(blend>=1 && step<=maxStep)pursuitBlendStart=-1;
+                if(distance>0){
+                    const double startStep=std::min(step,initial);
+                    follow=std::min(startStep+(step-startStep)*blend,maxStep)/distance;
                 }
             }
             double stepX=(tx-x)*follow,stepY=(ty-y)*follow;

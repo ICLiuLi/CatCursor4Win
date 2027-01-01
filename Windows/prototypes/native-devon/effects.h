@@ -6,7 +6,7 @@ inline constexpr float boardHeight=113.f;
 inline constexpr V boardCenter{51,boardHeight,9};
 inline constexpr float boardDiagonal=.7071067812f;
 inline constexpr V boardWidthAxis{boardDiagonal,0,boardDiagonal}, boardForward{-boardDiagonal,0,boardDiagonal};
-inline constexpr float boardLeft=-21.f,boardRight=39.f,boardBack=-44.f,boardFront=58.f;
+inline constexpr float boardLeft=-25.f,boardRight=43.f,boardBack=-57.f,boardFront=58.f;
 inline const Path& boardSurface(){
     static const Path corners{
         project(boardCenter+boardWidthAxis*boardLeft+boardForward*boardBack),

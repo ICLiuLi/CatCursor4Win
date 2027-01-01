@@ -1,4 +1,4 @@
-// One-time importer for the old authoring rig. No renderer, canvas or image inputs.
+// Export the authored poses for the Windows native renderer.
 // The shipped motion resource and clip header are sufficient for C++ builds.
 'use strict';
 const fs=require('node:fs'),path=require('node:path'),zlib=require('node:zlib');
@@ -13,14 +13,14 @@ if(!defs.startsWith('const legs ='))throw Error('Rig import anchor changed');
 Function('module',defs)({exports:{}});
 const silverRest=require('../../native/silver_rest.cjs');
 const breedRest=require('../../native/breed_rest.cjs');
+const {sitSway,tiltSeatedHead}=require('../../native/animation_tracks.cjs');
 const source=fs.readFileSync(path.join(native,'bake.cjs'),'utf8').replaceAll('\r','');
 const body=source.slice(source.indexOf('const ease=t=>'),source.indexOf('async function bakeAtlas()'))
     .replace(/if\(breed\.perched\)\{[\s\S]*?\n            \}/,'')
     .replace(/let bedtimeBounds=[\s\S]*?for\(const \[name,count,poseAt/, 'const bedtimeBounds=null;for(const [name,count,poseAt')
     .replace('if(proneDetail>0)drawFoldedLeg(g,model,proneDetail);','')
     .replace('breedRest.drawBoard(g,board);','record.board=board;')
-    .replace('g.translate(0,-Math.cos(CatRig.ELEVATION)*applyHeight);','record.height=applyHeight;')
-    .replaceAll('drawQuestion(g,model,t);','record.question=t;');
+    .replace('g.translate(0,-Math.cos(CatRig.ELEVATION)*applyHeight);','record.height=applyHeight;');
 const rows=[],clips=[],header=[],table={length:0};
 const V=v=>[v.x,v.y,v.z],axis=[{x:1,y:0,z:0},{x:0,y:1,z:0},{x:0,y:0,z:1}];
 const record={};
@@ -71,8 +71,10 @@ function clip(name,dirs,count,draw){
         rows.push(sample(draw,yaw,i,count));
     }
 }
-const bake=Function('clip','capture','silverRest','breedRest','record','table','header',
-    'const tau=2*Math.PI;'+body+'return bakeCoat;')(clip,draw=>draw(dummy),silverRest,breedRest,record,table,header);
+const drawQuestion=(_g,_model,t)=>{record.question=t;};
+const bake=Function('clip','capture','silverRest','breedRest','record','table','header','sitSway','tiltSeatedHead','drawQuestion',
+    'const tau=2*Math.PI;'+body+'return bakeCoat;')(
+    clip,draw=>draw(dummy),silverRest,breedRest,record,table,header,sitSway,tiltSeatedHead,drawQuestion);
 (async()=>{
   for(current of ['black','orange','silver','devon','longhair']){
     CatRig.coat=current;rows.length=0;

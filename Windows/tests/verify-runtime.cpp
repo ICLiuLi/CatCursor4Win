@@ -367,8 +367,93 @@ void testDesktopResumeAndTiming(){
         std::abs(timing.p95()-.019)<1e-6,"frame timing excludes intentional gaps");
 }
 
+void testPursuitAcceleration(Coat coat,bool slowWake,bool dizzy,int hz){
+    TestPet test;
+    auto& pet=test.pet;
+    pet.coat=coat;
+    const POINT pointer{test.origin.x+560,test.origin.y-190};
+    if(slowWake){
+        pet.rejoining=pet.slowWakeFollow=true;
+        pet.followAfter=9;
+        pet.travelSpeed=slowWakeSpeed/pet.size*100.;
+        pet.sampleWakeCursor(pointer,10);
+        requireTest(!pet.slowWakeFollow,"a distant cursor leaves slow pursuit");
+    }else{
+        pet.tightFollow.enabled=true;
+        if(dizzy)test.choose(TightFollowAction::Dizzy,true);
+        else{
+            pet.seated=true;
+            const auto* breed=pet.breedRest();
+            pet.restClip=breed?breed->sit:black_sit;
+            pet.restProgress=1;
+        }
+        pet.play(dizzy?black_spinFall:black_wake,dizzy?2.2:wakeSeconds,10);
+        requireTest(!pet.holdsPosition(10.01),"tight follow starts without waiting for a recovery clip");
+    }
+    const double start=pet.x;
+    for(int i=1;i<=hz/2;++i){
+        const double elapsed=double(i)/hz;
+        const double x=pet.x,y=pet.y;
+        pet.render(pointer,10+elapsed,1./hz);
+        if(elapsed<=.075)requireTest(std::hypot(pet.x-x,pet.y-y)<850./hz,"pursuit jumps on acceleration");
+    }
+    requireTest(pet.x>start+120,"pursuit accelerates toward a distant cursor");
+}
+
+void testMonitorContinuity(){
+    std::vector<RECT> screens;
+    EnumDisplayMonitors(nullptr,nullptr,[](HMONITOR,HDC,LPRECT area,LPARAM context)->BOOL{
+        reinterpret_cast<std::vector<RECT>*>(context)->push_back(*area);
+        return TRUE;
+    },reinterpret_cast<LPARAM>(&screens));
+    for(const auto& from:screens)for(const auto& to:screens){
+        if(EqualRect(&from,&to))continue;
+        const POINT origin{from.left+(from.right-from.left)/2,from.top+(from.bottom-from.top)/2};
+        const POINT destination{to.left+(to.right-to.left)/2,to.top+(to.bottom-to.top)/2};
+        Pet pet;
+        pet.updateScreen(origin,10);
+        const double x=pet.x,y=pet.y;
+        pet.travelSpeed=42;
+        const double previousSpeed=pet.travelSpeed*pet.dpi;
+        const auto previousMonitor=pet.screen;
+        pet.updateScreen(destination,10.01);
+        if(previousMonitor==pet.screen)continue;
+        requireTest(pet.x==x && pet.y==y,"crossing a monitor preserves the pursuit anchor");
+        requireTest(std::abs(pet.travelSpeed*pet.dpi-previousSpeed)<.001,"crossing a monitor preserves physical speed");
+    }
+}
+
 #ifdef CATCURSOR_FULL
-void testBoardExit(bool quick,bool onBack){
+void verifyBoardHandoff(TestPet& test,int hz,bool startsSlow){
+    auto& pet=test.pet;
+    const double dt=1./hz;
+    const double end=pet.followAfter;
+    const double landingX=pet.x+devon_boardExitX*pet.dpi*pet.size/100.;
+    const double landingY=pet.y+devon_boardExitY*pet.dpi*pet.size/100.;
+    const POINT distantCursor{test.origin.x+400,test.origin.y-210};
+    const POINT landingCursor{LONG(landingX)+12,LONG(landingY)+20};
+    const POINT firstCursor=startsSlow?landingCursor:distantCursor;
+    pet.sampleWakeCursor(firstCursor,end+.001);
+    // Input can reach the end of the action before the desktop presents a frame.
+    const double first=end+dt;
+    pet.render(firstCursor,first,dt);
+    requireTest(std::hypot(pet.x-landingX,pet.y-landingY)<.01,"Devon starts pursuit at the exact landing point");
+    requireTest(std::abs(pet.angle-restYaw)<.001,"Devon starts pursuit facing the landing direction");
+    requireTest(pet.cat.last==Pet::frame(devon_slowWalk,restYaw,.25),"Devon starts from the landing stride");
+    if(startsSlow)requireTest(pet.slowWakeFollow,"slow wake lands into slow follow");
+    double maxEarlyStep=0;
+    for(int i=1;i<=hz/2;++i){
+        const double x=pet.x,y=pet.y,t=first+i*dt;
+        const POINT cursor=startsSlow && i*dt<=.04?landingCursor:distantCursor;
+        pet.sampleWakeCursor(cursor,t);
+        pet.render(cursor,t,dt);
+        if(i*dt<=.10)maxEarlyStep=std::max(maxEarlyStep,std::hypot(pet.x-x,pet.y-y));
+    }
+    requireTest(maxEarlyStep<14*60./hz,"Devon eases into pursuit even with a distant cursor");
+    requireTest(pet.x>landingX+15,"Devon continues after landing");
+}
+
+void testBoardExit(bool quick,bool onBack,int hz){
     TestPet test;
     auto& pet=test.pet;
     pet.coat=Coat::Devon;
@@ -390,9 +475,20 @@ void testBoardExit(bool quick,bool onBack){
         "Devon descends from the prone pose");
     const double seconds=devon_followFromProneSeconds*(quick?.5:1.);
     requireTest(std::abs(pet.duration-seconds)<.0001,"Devon jump speed follows the sub-option");
-    const double end=pet.followAfter+.01;
-    pet.sampleWakeCursor(test.moved,end);
-    requireTest(!pet.rejoining && test.step(end+.01),"Devon follows after landing without a delay");
+    verifyBoardHandoff(test,hz,false);
+}
+
+void testBoardExitAfterStretch(bool slow,int hz){
+    TestPet test;
+    auto& pet=test.pet;
+    pet.coat=Coat::Devon;
+    pet.rejoining=true;
+    const auto& sleep=devonSleepPoses[0];
+    pet.startBreedAction(slow?Pet::BreedAction::RearRecover:Pet::BreedAction::Recover,
+                         slow?sleep.rearRecover:sleep.recover,10,.4);
+    pet.sampleWakeCursor(test.origin,10.41);
+    requireTest(pet.action.first==devon_jumpAfterWake.first,"Devon jumps down after stretching");
+    verifyBoardHandoff(test,hz,slow);
 }
 #endif
 
@@ -422,8 +518,17 @@ int main(){
         }
         testRestAnchorAndOpacity();
         testDesktopResumeAndTiming();
+        for(const auto& coat:coatOptions)for(int hz:{30,60,120}){
+            testPursuitAcceleration(coat.coat,false,false,hz);
+            testPursuitAcceleration(coat.coat,false,true,hz);
+            testPursuitAcceleration(coat.coat,true,false,hz);
+        }
+        testMonitorContinuity();
 #ifdef CATCURSOR_FULL
-        for(bool quick:{false,true})for(bool onBack:{false,true})testBoardExit(quick,onBack);
+        for(int hz:{30,60,120}){
+            for(bool quick:{false,true})for(bool onBack:{false,true})testBoardExit(quick,onBack,hz);
+            for(bool slow:{false,true})testBoardExitAfterStretch(slow,hz);
+        }
 #endif
         CoUninitialize();
         std::cout<<"Slider, persistence, rolling, dizziness, rest states and live/fading yarn opacity passed.\n";

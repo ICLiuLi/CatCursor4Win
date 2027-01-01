@@ -57,6 +57,13 @@ static void verifyPerch(){
             check(std::abs(torsoBottom+pose.height-tabby::boardHeight)<.01f);
         }
     }
+    for(auto clip:{devon_wake0,devon_wake1}){
+        for(int i=0;i<clip.count;++i){
+            const auto pose=rig.sample(clip.first+i,0);
+            for(const auto& leg:pose.legs)
+                check(leg.foot.y+pose.height>=tabby::boardHeight+1.7f);
+        }
+    }
     for(auto clip:{devon_followFromProne,devon_jumpAfterWake}){
         int foreContact=-1,hindContact=-1;
         float steepest=0,reach=0;
@@ -99,8 +106,12 @@ static void verifyPerch(){
         const auto root=tabby::project(pose.root);
         check(pose.board==0 && pose.height==0);
         check(std::abs(root.x-devon_boardExitX)<.001 && std::abs(root.y-devon_boardExitY)<.001);
+        const auto stride=rig.sample(Pet::frame(devon_slowWalk,restYaw,.25),restYaw);
+        check(tabby::len((pose.head-pose.root)-(stride.head-stride.root))<.001f);
+        for(int leg=0;leg<4;++leg)
+            check(tabby::len((pose.legs[leg].foot-pose.root)-(stride.legs[leg].foot-stride.root))<.001f);
     }
-    std::cout<<"PASS perch geometry, airborne clearance, forepaw-first landing and exit anchors\n";
+    std::cout<<"PASS perch geometry, airborne clearance, forepaw-first landing, exit anchors and stride\n";
 }
 
 static void playback(Coat breed){

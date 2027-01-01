@@ -10,6 +10,7 @@ require('../../Resources/cat.js');
 require('./cat_models.cjs');
 const silverRest=require('./silver_rest.cjs');
 const breedRest=require('./breed_rest.cjs');
+const {sitSway,tiltSeatedHead}=require('./animation_tracks.cjs');
 const yarn = Function(fs.readFileSync('../../Resources/yarn.js','utf8')+';return createYarn()')();
 const [out, edition='base'] = process.argv.slice(2);
 if(!out || !['base','full'].includes(edition))throw Error('Usage: node bake.cjs <directory> [base|full]');
@@ -72,7 +73,6 @@ async function clip(name,dirs,count,draw) {
         }
     }
 }
-const ease=t=>t*t*(3-2*t);
 const drawQuestion=(g,model,t)=>{
     const appear=ease(Math.min(1,Math.max(0,(t-.07)/.13)));
     const fade=ease(Math.min(1,Math.max(0,(.91-t)/.18)));
@@ -94,16 +94,9 @@ const drawQuestion=(g,model,t)=>{
     g.beginPath();g.arc(.3,1.4,1.12,0,tau);g.fillStyle='#6e5137';g.fill();
     g.restore();
 };
-function sitSway(t) {
-    const blend=ease(Math.min(1,t/.055,(1-t)/.055));
-    return t===1?0:Math.sin(tau*t)*blend;
-}
-function tiltSeatedHead(pose,sway) {
-    pose.head.roll+=.26*sway;
-    pose.head.yaw+=.11*sway;
-    pose.head.pitch-=.04*Math.abs(sway);
-}
+const ease=t=>t*t*(3-2*t);
 async function bakeCoat(coat) {
+    const breed=breedRest[coat];
     if(coat==='orange')header.push('constexpr int coatOffset = '+table.length+';');
     if(coat!=='orange' && coat!=='black')header.push('constexpr int '+coat+'Offset = '+table.length+';');
     for(const [key,dirs,count] of [
@@ -116,6 +109,7 @@ async function bakeCoat(coat) {
             const yaw=dirs===1? -Math.PI/4 : angle;
             const t=f/(c.loop?n:Math.max(1,n-1));
             const pose=key==='stretch'?CatClips.stretchAt(t,24):c.pose(t,yaw);
+            breed?.groundMotion?.(key,pose,t);
             pose.root.yaw+=yaw;
             capture(g=>CatRig.draw(g,pose,{coat}));
         });
@@ -158,12 +152,14 @@ async function bakeCoat(coat) {
         const sway=-Math.cos(Math.PI*f/(n-1));
         pose.tail.side+=.18*sway;
         pose.tail.curlSide+=.34*sway;
+        breed?.groundMotion?.('idle',pose,f/(n-1));
         drawPose(pose,yaw);
     });
     for(const [name, stride] of [['slowWalk',.55], ['lastStep',.22]]) {
         await clip(coat+'_'+name,16,16,(yaw,f,n)=>{
             const pose=CatPose.lerp(standing,walk.pose(f/n,yaw),stride);
             if(name==='lastStep')Object.assign(pose.tail,standing.tail);
+            breed?.groundMotion?.(name,pose,f/n);
             drawPose(pose,yaw);
         });
     }
@@ -182,6 +178,7 @@ async function bakeCoat(coat) {
                 pose[leg].curl+=stride*foot.curl;
             }
             pose.pelvis.y+=.45*stride*(step.pelvis.y-standing.pelvis.y);
+            breed?.groundMotion?.(name,pose,phase);
             drawPose(pose,yaw);
         });
     }
@@ -207,17 +204,18 @@ async function bakeCoat(coat) {
             });
             if(seconds)header.push('constexpr double '+coat+'_'+name+'Seconds = '+seconds+';');
         };
-        const breed=breedRest[coat];
         const seatedSource=(breed||silverRest).sit;
         // Keep the first and last frame identical to the existing seated pose.
         await clip(coat+'_sit',1,85,(_,f,n)=>{
             const t=f/(n-1);
             const pose=seatedSource.pose(t,restYaw);
-            tiltSeatedHead(pose,sitSway(t));
+            const question=seatedSource.question?.(t)??t;
+            const adjustTail=seatedSource.adjustTail?seatedSource.adjustTail(t,restYaw):silverRest.restTail;
+            if(coat!=='devon')tiltSeatedHead(pose.head,sitSway(t));
             pose.root.yaw+=restYaw;
             capture(g=>{
-                const model=CatRig.draw(g,pose,{coat,adjustTail:silverRest.restTail});
-                drawQuestion(g,model,t);
+                const model=CatRig.draw(g,pose,{coat,adjustTail});
+                drawQuestion(g,model,question);
             });
         });
         const {frontSeconds,slowFrontSeconds,holdSeconds,rearHoldStart}=silverRest.wakeTiming;
@@ -249,7 +247,8 @@ async function bakeCoat(coat) {
                 await bakeRest('sleep'+i,onRestSurface(state.sleep));
                 await bakeRest('turn'+i,onRestSurface(state.turn));
                 const wake=slow=>{
-                    let source=silverRest.wakeClip(state.base,state.phase,slow,coat);
+                    let source=breed.wakeClip?.(state.base,state.phase,slow)??
+                        silverRest.wakeClip(state.base,state.phase,slow,coat);
                     if(breed.wakeTail)source=breed.wakeTail(source);
                     return onRestSurface(breed.perched?{...source,board:()=>1}:source);
                 };
@@ -307,7 +306,7 @@ async function bakeCoat(coat) {
         const t=f/(n-1);
         const sway=sitSway(t);
         const pose=CatPose.make(seated);
-        tiltSeatedHead(pose,sway);
+        tiltSeatedHead(pose.head,sway);
         pose.root.yaw+=restYaw;
         capture(g=>{
             const model=CatRig.draw(g,pose,{coat,adjustTail:tail=>bendTailTip(tail,.66*sway)});

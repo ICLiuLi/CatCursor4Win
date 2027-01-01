@@ -215,10 +215,10 @@ const pronePlanted=CatPose.merge(CatPose.make(planted),{
 });
 const proneStretch=CatPose.merge(CatPose.make(frontStretch),proneForepaws);
 
-function wakeFromSleep(t, initial, sleepPhase, seconds=wakeSeconds) {
+function wakeFromSleep(t, initial, sleepPhase, seconds=wakeSeconds, poses) {
     const pawsAlreadyPlanted=initial===sleeping;
-    const support=pawsAlreadyPlanted?pronePlanted:planted;
-    const stretch=pawsAlreadyPlanted?proneStretch:frontStretch;
+    const support=poses?.planted??(pawsAlreadyPlanted?pronePlanted:planted);
+    const stretch=poses?.front??(pawsAlreadyPlanted?proneStretch:frontStretch);
     if(t>=plantedAt){
         const pose=t<releaseAt
             ? CatPose.lerp(support,stretch,ease(t,plantedAt,stretchedAt))
@@ -253,14 +253,14 @@ function wakeFromSleep(t, initial, sleepPhase, seconds=wakeSeconds) {
     return pose;
 }
 
-function slowWake(t,initial,sleepPhase) {
+function slowWake(t,initial,sleepPhase,poses) {
     if(t<=slowFrontAt){
         const frontProgress=t/slowFrontAt*stretchedAt;
         const frontSeconds=slowWakeSeconds*slowFrontAt/stretchedAt;
-        return wakeFromSleep(frontProgress,initial,sleepPhase,frontSeconds);
+        return wakeFromSleep(frontProgress,initial,sleepPhase,frontSeconds,poses);
     }
 
-    const front=wakeFromSleep(stretchedAt,initial,sleepPhase);
+    const front=wakeFromSleep(stretchedAt,initial,sleepPhase,undefined,poses);
     const rear=CatPose.make(front);
     Object.assign(rear.pelvis,{y:19,z:-17});
     Object.assign(rear.chest,{y:29,z:28});
@@ -268,6 +268,7 @@ function slowWake(t,initial,sleepPhase) {
     // Rock onto the planted forepaws while both hind paws slide back together.
     rear.legBL.z-=18;
     rear.legBR.z-=18;
+    if(poses?.rear)CatPose.merge(rear,poses.rear);
 
     const pose=t<rearReleaseAt
         ? CatPose.lerp(front,rear,ease(t,slowFrontAt,rearAt))
@@ -390,29 +391,29 @@ function blendRestTail(from,to,u,yaw,model='silver') {
     return (tail,radius)=>restTail(tail,radius,segments);
 }
 
-function wakeTail(initial,t,yaw,coat) {
-    if(t>0 && t<plantedAt)return blendRestTail(initial,planted,ease(t,0,plantedAt),yaw,coat);
+function wakeTail(initial,t,yaw,coat,support=planted) {
+    if(t>0 && t<plantedAt)return blendRestTail(initial,support,ease(t,0,plantedAt),yaw,coat);
     if(t===1)return undefined;
     const weight=1-ease(t,releaseAt,1);
     return (tail,radius)=>restTail(tail,radius,undefined,weight);
 }
 
-function slowWakeTail(initial,t,yaw,coat) {
-    if(t<=slowFrontAt)return wakeTail(initial,t/slowFrontAt*stretchedAt,yaw,coat);
+function slowWakeTail(initial,t,yaw,coat,support) {
+    if(t<=slowFrontAt)return wakeTail(initial,t/slowFrontAt*stretchedAt,yaw,coat,support);
     if(t===1)return undefined;
     const weight=1-ease(skipPlateau(t,rearAt,rearReleaseAt),
         slowFrontAt,skipPlateau(.93,rearAt,rearReleaseAt));
     return (tail,radius)=>restTail(tail,radius,undefined,weight);
 }
 
-function wakeClip(initial,sleepPhase,slow=false,coat='silver') {
+function wakeClip(initial,sleepPhase,slow=false,coat='silver',poses) {
     const timing=slow?slowTiming:fastTiming;
     return {
         duration:timing.duration,
         pose:t=>slow
-            ? slowWake(timing.progress(t),initial,sleepPhase)
-            : wakeFromSleep(timing.progress(t),initial,sleepPhase),
-        adjustTail:(t,yaw)=>(slow?slowWakeTail:wakeTail)(initial,timing.progress(t),yaw,coat),
+            ? slowWake(timing.progress(t),initial,sleepPhase,poses)
+            : wakeFromSleep(timing.progress(t),initial,sleepPhase,undefined,poses),
+        adjustTail:(t,yaw)=>(slow?slowWakeTail:wakeTail)(initial,timing.progress(t),yaw,coat,poses?.planted),
     };
 }
 

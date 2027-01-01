@@ -119,7 +119,7 @@ function cheekLight(g, model, rig, color) {
     g.fillRect(cheek.x-radius,cheek.y-radius,2*radius,2*radius);
 }
 
-function shadeLegs(g, model, rig, color, strength) {
+function legField(model, rig, strength) {
     const feet = legs.map((name, i) => {
         const leg = model[name];
         const hip=rig.project(leg.hip), foot=rig.project(leg.foot), toe=rig.project(leg.toe);
@@ -130,18 +130,24 @@ function shadeLegs(g, model, rig, color, strength) {
     const y=Math.floor(Math.min(...feet.map(({hip,foot})=>Math.min(hip.y,foot.y)))-10);
     const w=Math.ceil(Math.max(...feet.flatMap(({hip,toe,foot})=>[hip.x,toe.x,foot.x]))+16)-x;
     const h=Math.ceil(Math.max(...feet.map(({hip,foot})=>Math.max(hip.y,foot.y)))+10)-y;
-    legMaterial.width=2*w;
-    legMaterial.height=2*h;
-    const context=legMaterial.getContext('2d');
-    const image=context.createImageData(2*w,2*h);
-    const alpha=new Uint8Array(image.width*image.height);
     const [frontLeft,frontRight,backLeft,backRight]=feet;
     const nearFront=Math.max(frontLeft.foot.depth,frontRight.foot.depth);
     const nearBack=Math.max(backLeft.foot.depth,backRight.foot.depth);
     for(const leg of feet){
         leg.shadow=strength*rig.smooth((leg.mask<8?nearFront:nearBack)-leg.foot.depth,2,14);
     }
-    for (let row=0;row<image.height;row++) for (let col=0;col<image.width;col++) {
+    return {feet,x,y,w,h};
+}
+
+function shadeLegs(g, model, rig, color, strength) {
+    const {feet,x,y,w,h}=legField(model, rig, strength);
+    const width=2*w,height=2*h;
+    legMaterial.width=width;
+    legMaterial.height=height;
+    const context=legMaterial.getContext('2d');
+    const image=context.createImageData(width,height),pixels=image.data;
+    const alpha=new Uint8Array(width*height);
+    for (let row=0;row<height;row++) for (let col=0;col<width;col++) {
         const px=x+(col+.5)/2,py=y+(row+.5)/2;
         const bodyDepth=rig.depthAt(px,py,30);
         let closest=bodyDepth, behind=-1e9, coveringLeg;
@@ -160,22 +166,22 @@ function shadeLegs(g, model, rig, color, strength) {
         const along=((px-hip.x)*dx+(py-hip.y)*dy)*invLength;
         const visibility=rig.smooth(closest-behind,0,7);
         const shadow=rig.smooth(along,.08,.85)*opacity*visibility;
-        alpha[row*image.width+col]=Math.round(shadow*255);
+        alpha[row*width+col]=Math.round(shadow*255);
     }
     // Smooth subpixel transitions between visible surfaces.
-    for(let row=1;row<image.height-1;row++)for(let col=1;col<image.width-1;col++){
-        const i=row*image.width+col;
-        const sum=alpha[i]*4+alpha[i-1]+alpha[i+1]+alpha[i-image.width]+alpha[i+image.width];
-        image.data[i*4]=color[0];
-        image.data[i*4+1]=color[1];
-        image.data[i*4+2]=color[2];
-        image.data[i*4+3]=Math.round(sum/8);
+    for(let row=1;row<height-1;row++)for(let col=1;col<width-1;col++){
+        const i=row*width+col;
+        const sum=alpha[i]*4+alpha[i-1]+alpha[i+1]+alpha[i-width]+alpha[i+width];
+        pixels[i*4]=color[0];
+        pixels[i*4+1]=color[1];
+        pixels[i*4+2]=color[2];
+        pixels[i*4+3]=Math.round(sum/8);
     }
     context.putImageData(image,0,0);
     g.drawImage(legMaterial,x,y,w,h);
 }
 
-function earLining(g, model, pose, rig, geometry, colors) {
+function earLining(g, model, pose, rig, geometry, colors, round = false) {
     const localX=rig.V(1,0,0), localZ=rig.V(0,0,1);
     const ears = [
         {side:1, part:rig.EARL, pose:pose.earL, colors:colors[0]},
@@ -184,22 +190,49 @@ function earLining(g, model, pose, rig, geometry, colors) {
     for (const ear of ears) {
         const pitch=ear.pose.pitch || 0;
         // Turn the lining with the ear and fade it out before it becomes edge-on.
-        const frontNormal=rig.rot(localZ,localX,pitch);
-        const facing=rig.project(rig.nrm(rig.add(
-            rig.add(rig.V(0,0,0),model.headAxes.y,frontNormal.y),
-            model.headAxes.z,frontNormal.z))).depth;
+        const swivel=ear.pose.swivel||0;
+        const normal=swivel?rig.V(Math.sin(swivel),0,Math.cos(swivel)):localZ;
+        const frontNormal=rig.rot(normal,localX,pitch);
+        const across=swivel?rig.rot(rig.V(normal.z,0,-normal.x),localX,pitch):localX;
+        const normalYZ=rig.add(rig.add(rig.V(0,0,0),model.headAxes.y,frontNormal.y),
+            model.headAxes.z,frontNormal.z);
+        const facing=rig.project(rig.nrm(swivel?rig.add(normalYZ,model.headAxes.x,frontNormal.x):normalYZ)).depth;
         if(facing<=.12)continue;
 
         const profile=geometry(ear.side,ear.pose);
+        const inset=rig.smooth(Math.abs(swivel),0,.42);
         const point=(fraction,width)=>{
             const {x,y,z,hw,th,b}=profile[Math.round(fraction*(profile.length-1))];
-            const offset=rig.rot(rig.add(rig.V(width*hw,0,0),frontNormal,th*.66),localZ,b);
+            const span=width*hw*(1-.32*inset);
+            const lateral=rig.V(across.x*span,across.y*span,across.z*span);
+            const offset=rig.rot(rig.add(lateral,frontNormal,th*(.66-.43*inset)),localZ,b);
             return rig.project(rig.hp(model,x+offset.x,y+offset.y,z+offset.z));
         };
         const tip=point(.17,0), bowl=point(.68,0);
         const left=point(.50,-.75), right=point(.50,.75);
         const lowerLeft=point(.68,-.70), lowerRight=point(.68,.70);
-        const outline=[tip,bowl,left,right,lowerLeft,lowerRight];
+        const topLeft=round?point(.17,-.78):tip;
+        const topRight=round?point(.17,.78):tip;
+        // Keep the two edges in the same order when the folded ear turns
+        // through the camera. Its local width axes can cross in projection.
+        if(ear.pose.wash>0){
+            const weight=rig.smooth(ear.pose.wash,0,.26);
+            const dx=bowl.x-tip.x,dy=bowl.y-tip.y;
+            const length=Math.max(.01,Math.hypot(dx,dy));
+            const nx=dy/length,ny=-dx/length;
+            const mid=point(.44,0);
+            const bend=rig.clamp((mid.x-tip.x)*nx+(mid.y-tip.y)*ny,-length*.24,length*.24);
+            const width=rig.mix(2.8,3.7,rig.smooth(facing,.15,.85))*rig.smooth(length,0,6);
+            function place(p,t,offset){
+                p.x=rig.mix(p.x,tip.x+t*dx+nx*offset,weight);
+                p.y=rig.mix(p.y,tip.y+t*dy+ny*offset,weight);
+            }
+            place(left,.5,1.7*bend-width);
+            place(right,.5,1.7*bend+width);
+            place(lowerLeft,.96,-.77*width);
+            place(lowerRight,.96,.77*width);
+        }
+        const outline=[tip,bowl,left,right,lowerLeft,lowerRight,topLeft,topRight];
         const x=Math.floor(Math.min(...outline.map(p=>p.x)))-1;
         const y=Math.floor(Math.min(...outline.map(p=>p.y)))-1;
         const w=Math.ceil(Math.max(...outline.map(p=>p.x)))+1-x;
@@ -214,22 +247,25 @@ function earLining(g, model, pose, rig, geometry, colors) {
         layer.fillStyle=tint;
         layer.beginPath();
         layer.moveTo(tip.x,tip.y);
-        layer.quadraticCurveTo(left.x,left.y,lowerLeft.x,lowerLeft.y);
+        if(round)layer.bezierCurveTo(topLeft.x,topLeft.y,left.x,left.y,lowerLeft.x,lowerLeft.y);
+        else layer.quadraticCurveTo(left.x,left.y,lowerLeft.x,lowerLeft.y);
         layer.quadraticCurveTo(bowl.x,bowl.y+1,lowerRight.x,lowerRight.y);
-        layer.quadraticCurveTo(right.x,right.y,tip.x,tip.y);
+        if(round)layer.bezierCurveTo(right.x,right.y,topRight.x,topRight.y,tip.x,tip.y);
+        else layer.quadraticCurveTo(right.x,right.y,tip.x,tip.y);
         layer.fill();
 
         const mask=1<<ear.part;
-        const pixels=layer.getImageData(0,0,w*2,h*2);
+        const width=w*2,height=h*2;
+        const pixels=layer.getImageData(0,0,width,height),data=pixels.data;
         const opacity=rig.smooth(facing,.12,.58);
         // Keep the lining inside the visible ear, including when the head overlaps it.
-        for(let row=0;row<pixels.height;row++)for(let col=0;col<pixels.width;col++){
-            const index=(row*pixels.width+col)*4+3;
-            if(!pixels.data[index])continue;
+        for(let row=0;row<height;row++)for(let col=0;col<width;col++){
+            const index=(row*width+col)*4+3;
+            if(!data[index])continue;
             const px=x+(col+.5)/2, py=y+(row+.5)/2;
             const surface=rig.depthAt(px,py,511 ^ mask);
             const occluder=rig.depthAt(px,py,mask);
-            pixels.data[index]*=opacity*rig.smooth(surface-occluder,0,2.5);
+            data[index]*=opacity*rig.smooth(surface-occluder,0,2.5);
         }
         layer.putImageData(pixels,0,0);
         g.drawImage(earMaterial,x,y,w,h);
@@ -263,11 +299,21 @@ function shortCurls(g, model, rig) {
     g.stroke();
 }
 
-function silverPaint(g, model, pose, rig) {
-    shading(g, model, rig, [[0, '#8c9198'], [.46, '#c1c4c7'], [.82, '#e6e5e0'], [1, '#f1efe9']]);
-    cheekLight(g,model,rig,'rgba(248,245,233,.88)');
-    shadeLegs(g,model,rig,[125,128,137],.31);
-    earLining(g,model,pose,rig,silverEars,[['#a49494','#c6b1ad']]);
+const silverPalette = {
+    colors: [[0, '#8c9198'], [.46, '#c1c4c7'], [.82, '#e6e5e0'], [1, '#f1efe9']],
+    cheek: 'rgba(248,245,233,.88)',
+    legs: [125,128,137],
+    ears: silverEars,
+    lining: [['#a49494','#c6b1ad']],
+};
+
+function softCoat(g, model, pose, rig, {palette = silverPalette} = {}) {
+    if (palette.colors) {
+        shading(g, model, rig, palette.colors);
+        cheekLight(g, model, rig, palette.cheek);
+        shadeLegs(g, model, rig, palette.legs, .31);
+    }
+    earLining(g, model, pose, rig, palette.ears, palette.lining, palette.round);
 }
 
 function silverTailPaint(g, model, pose, rig) {
@@ -286,7 +332,7 @@ function silverTailPaint(g, model, pose, rig) {
     tailMaterial.width=width;
     tailMaterial.height=height;
     const context=tailMaterial.getContext('2d');
-    const material=context.createImageData(width,height);
+    const material=context.createImageData(width,height),data=material.data;
     for(let y=0;y<height;y++)for(let x=0;x<width;x++){
         const px=x0+(x+.5)/scale, py=y0+(y+.5)/scale;
         let nearest=Infinity, distanceAlong=0, depth=-Infinity;
@@ -306,10 +352,10 @@ function silverTailPaint(g, model, pose, rig) {
         if(!Number.isFinite(depth) || rig.depthAt(px,py,1<<rig.TAIL)>depth+1.25)continue;
         const dark=Math.min(1,distanceAlong/.93)**1.65;
         const at=(y*width+x)*4;
-        material.data[at]=Math.round(192*(1-dark));
-        material.data[at+1]=Math.round(195*(1-dark));
-        material.data[at+2]=Math.round(198*(1-dark));
-        material.data[at+3]=Math.round(255*rig.smooth(distanceAlong,0,.20));
+        data[at]=Math.round(192*(1-dark));
+        data[at+1]=Math.round(195*(1-dark));
+        data[at+2]=Math.round(198*(1-dark));
+        data[at+3]=Math.round(255*rig.smooth(distanceAlong,0,.20));
     }
     context.putImageData(material,0,0);
     g.drawImage(tailMaterial,x0,y0,w,h);
@@ -348,12 +394,18 @@ function shoulderPatch(g, model, rig, side, t, color, size) {
     g.fill();
 }
 
-function devonPaint(g, model, pose, rig) {
-    shading(g, model, rig, [[0, '#e1d5c1'], [.56, '#f2e9d7'], [1, '#faf1e1']]);
+function devonMarkings(g, model, rig) {
     shoulderPatch(g, model, rig, 1, .26, '#46404a', 12);
     shoulderPatch(g, model, rig, -1, .60, '#c28860', 9);
     foreheadPaint(g,model,rig);
-    shadeLegs(g,model,rig,[175,151,132],.20);
+}
+
+function devonPaint(g, model, pose, rig) {
+    if(!rig.devonMaterial?.(g,model,rig,legField,devonMarkings)){
+        shading(g, model, rig, [[0, '#e1d5c1'], [.56, '#f2e9d7'], [1, '#faf1e1']]);
+        devonMarkings(g,model,rig);
+        shadeLegs(g,model,rig,[175,151,132],.20);
+    }
     shortCurls(g,model,rig);
     earLining(g,model,pose,rig,devonEars,[['#aa7776','#dbada9'],['#b8897c','#e3b7a6']]);
 }
@@ -438,13 +490,30 @@ CatRig.addAnimal('silver', {
         pose.eyes.open*=.81;
         return pose;
     },
-    paint:silverPaint, tailPaint:silverTailPaint, face,
+    paint:softCoat, tailPaint:silverTailPaint, face,
     coats:{silver:{label:'银渐层',fur:'#d2d4d3',rim:'#676a70',eye:'#a9b980',lid:'#53594a',
         pupil:'#253125',nose:'#8e6565',mouth:'#7a4d50',spin:[[255,255,255],[92,99,108]]}}
 });
 
 const devonProportions=proportions({width:.93,length:1.12,legHeight:8.2,reach:1.2,
     stance:{width:.97,legFL:0,legFR:1.6,legBL:-1.4,legBR:.8}});
+function lengthenDevon(pose, planted){
+    // Extend the spine symmetrically along its local axis. The skull, limb
+    // bones and tail keep their original dimensions.
+    const half=Object.fromEntries(['x','y','z'].map(axis=>[axis,(pose.chest[axis]-pose.pelvis[axis])/6]));
+    for(const axis of ['x','y','z']){
+        pose.pelvis[axis]-=half[axis];
+        pose.chest[axis]+=half[axis];
+        pose.head[axis]+=half[axis];
+    }
+    for(const [i,leg] of legs.entries()){
+        // Keep authored floor height. A contact in world space owns its
+        // horizontal target too, such as a paw on the board's lip.
+        const weight=(i<2?1:-1)*(1-(planted?.[leg]??0));
+        pose[leg].x+=half.x*weight;
+        pose[leg].z+=half.z*weight;
+    }
+}
 CatRig.addAnimal('devon', {
     head:.76,
     dim:{skull:[23.6,18.3,20], upper:13.2, fore:13.4, thigh:13.7, shin:13.6,
@@ -457,6 +526,7 @@ CatRig.addAnimal('devon', {
     earMelt:2.6,
     pose:original=>{
         const pose=devonProportions(original);
+        lengthenDevon(pose,original.devonPlanted);
         // The standing pose uses a relaxed tail. Explicit tail choreography can opt out.
         const smooth=t=>{
             const u=Math.max(0,Math.min(1,t));
