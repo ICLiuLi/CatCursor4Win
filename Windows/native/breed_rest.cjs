@@ -3,8 +3,9 @@ const silver=require('./silver_rest.cjs');
 const stand=CatClips.clips.idle.pose(0);
 const boardY=113;
 const boardOrigin={x:51,z:9};
+const boardLeft=-21, boardRight=39, boardBack=44, boardFront=58;
 const landingYaw=.88;
-const boardExitDistance=57;
+const boardExitDistance=126;
 const restYaw=-Math.PI/4;
 const frontPaws=['legFL','legFR'];
 const smooth=t=>{
@@ -34,10 +35,37 @@ function sleepCycle(coat,bases,durations,board=()=>0){
         const next=bases[(i+1)%bases.length],duration=durations[i];
         const phase=i===bases.length-1?1-duration%1:phases[i];
         const turn=motion(duration,t=>{
-            const p=blend(base,next,t);
-            // Let the paws clear each other during the weight shift.
-            const shift=Math.sin(Math.PI*t)**2;
-            p.legFL.x+=2*shift;p.legFR.x-=2*shift;
+            const rollingOnBack=next.root.roll>base.root.roll;
+            const p=blend(base,next,(t-.12)/.76);
+            // Let the far paws fold first. On the return, the lower paws
+            // reach for the surface after the shoulders begin to roll.
+            const timings=rollingOnBack
+                ? [[0,.62],[.08,.75],[.12,.78],[.19,.86]]
+                : [[.27,.87],[.38,.96],[.18,.79],[.27,.89]];
+            for(const [i,leg] of ['legFL','legFR','legBL','legBR'].entries()){
+                const [start,end]=timings[i];
+                const u=smooth((t-start)/(end-start));
+                p[leg]=CatPose.lerp({paw:base[leg]},{paw:next[leg]},u).paw;
+                const tuck=Math.sin(Math.PI*u)**2;
+                p[leg].x+=(i%2?1:-1)*3*tuck;
+                p[leg].y+=3*tuck;
+            }
+            p.head=blend({head:base.head},{head:next.head},(t-.17)/.80).head;
+            p.root.yaw=base.root.yaw+CatPose.wrap(next.root.yaw-base.root.yaw)*smooth((t-.29)/.62);
+            // Roll over the near shoulder and hip, then settle back toward
+            // the center. Keep this weight shift clear of both loop seams.
+            const weightShift=Math.sin(Math.PI*smooth((t-.12)/.76))**2;
+            const baseRoll=Math.min(base.root.roll,next.root.roll);
+            const transfer=(rollingOnBack?1:-1)*(baseRoll>2?2.5:5);
+            p.root.x+=transfer*weightShift*Math.cos(restYaw+p.root.yaw);
+            p.root.z-=transfer*weightShift*Math.sin(restYaw+p.root.yaw);
+            if(coat==='devon'){
+                // The fully rotated rig can put a low paw below the board
+                // even when its interpolated target is above it.
+                const model=CatRig.solve(p);
+                const lowest=Math.min(...['legFL','legFR','legBL','legBR'].map(leg=>model[leg].foot.y));
+                p.root.y+=Math.max(0,3-lowest)*smooth(t/.12)*smooth((1-t)/.12);
+            }
             p.fx.phase=(1+(phase+t*duration)%1)/3;
             return p;
         },{
@@ -76,7 +104,7 @@ const devonSit=sitting();
 const devonProne=pose(devonSit,{
     pelvis:{x:2,y:12,z:-19,roll:-.10},chest:{x:-3,y:10.5,z:13,roll:.14},
     head:{x:-3,y:31,z:24,yaw:.24,pitch:.02,roll:-.04},
-    legFL:{x:8,y:-1,z:23,curl:.56},legFR:{x:-19,y:-25,z:24,curl:.33},
+    legFL:{x:8,y:-1,z:23,curl:.56},legFR:{x:-27,y:-25,z:26,curl:.33},
     legBL:{x:12,y:0,z:-19,curl:.74},legBR:{x:-10,y:0,z:-17,curl:.82},
     tail:{lift:-.93,side:-.05,curlUp:.16,curlSide:.24,ground:0},
 });
@@ -113,7 +141,7 @@ const turned=pose(stand,{
 });
 const crouched=pose(turned,{
     pelvis:{y:13,z:-16},chest:{y:19,z:11},head:{y:41,z:23,pitch:-.62},
-    legBL:{x:10,y:0,z:-13,curl:.58},legBR:{x:-10,y:0,z:-14,curl:.58},
+    legBL:{x:10,y:0,z:-16,curl:.58},legBR:{x:-10,y:0,z:-16,curl:.58},
 });
 const pushingOff=pose(crouched,{
     pelvis:{y:30,z:-19},chest:{y:50,z:6},head:{y:67,z:17,pitch:-.61},
@@ -122,9 +150,9 @@ const pushingOff=pose(crouched,{
     tail:{lift:-.36,side:.22,curlUp:.06,curlSide:.38,ground:0},
 });
 const gripping=pose(pushingOff,{
-    pelvis:{y:1,z:-20},chest:{y:18,z:4},head:{y:39,z:20,pitch:-.24},
-    legFL:{x:9,y:23,z:25,curl:.12},legFR:{x:-10,y:22,z:25,curl:.19},
-    legBL:{x:9,y:-15,z:-32,curl:.48},legBR:{x:-10,y:-19,z:-29,curl:.46},
+    pelvis:{y:1,z:-20},chest:{y:23,z:9},head:{y:46,z:24,pitch:-.25},
+    legFL:{x:9,y:20,z:34,curl:.06},legFR:{x:-10,y:17,z:30,curl:.12},
+    legBL:{x:9,y:-21,z:-29,curl:.19},legBR:{x:-10,y:-24,z:-30,curl:.22},
 });
 const atop=pose(stand,{
     root:{yaw:landingTurn},pelvis:{y:24,z:-19},chest:{y:21,z:9},head:{y:42,z:24,pitch:.06},
@@ -133,13 +161,13 @@ const atop=pose(stand,{
     tail:{...devonProne.tail},
 });
 
-const boardApproach=.36;
+const takeoffAt=.43;
 const landedAt=.76, turnedAt=.90;
 const stages=[
     [0,devonSit,0,0], [.24,turned,0,0],
-    [.39,crouched,0,0], [.47,pushingOff,0,0],
-    [.59,gripping,.76,boardY-26],
-    [.72,atop,1,boardY+1.5], [landedAt,atop,1,boardY],
+    [.36,crouched,0,0], [takeoffAt,pushingOff,0,0],
+    [.56,gripping,.47,boardY-20],
+    [.69,atop,.94,boardY+3], [landedAt,atop,1,boardY],
 ];
 const climbSeconds=1.85, turnSeconds=.58, settleSeconds=.35;
 const ascentSeconds=climbSeconds+turnSeconds+settleSeconds;
@@ -154,18 +182,18 @@ function ascentProgress(t){
 
 // World-space targets along the lip. The shoulders move over the paws after contact.
 const boardGrip=[
-    ['legFL',69,10,.548], ['legFR',65,28,.57],
+    ['legFL',36,25,.515], ['legFR',30,35,.535],
 ];
 function holdBoardEdge(p,t,height){
     const yaw=p.root.yaw+restYaw;
     const sin=Math.sin(yaw),cos=Math.cos(yaw);
     for(const [leg,x,z,start] of boardGrip){
-        const weight=smooth((t-start)/(.59-start))*(1-smooth((t-.68)/(landedAt-.68)));
+        const weight=smooth((t-start)/(.57-start))*(1-smooth((t-.64)/(landedAt-.64)));
         const dx=x-p.root.x, dz=z-p.root.z;
         // Undo the breed's foot-target proportions before applying the world-space grip.
         p[leg].x+=( (cos*dx-sin*dz)/.93-p[leg].x)*weight;
         p[leg].z+=( (sin*dx+cos*dz)/1.12-p[leg].z)*weight;
-        p[leg].y+=((boardY+3.8-height-7*(1-smooth((t-.59)/.07)))/1.2-p[leg].y)*weight;
+        p[leg].y+=((boardY-height)/1.2-p[leg].y)*weight;
     }
 }
 
@@ -207,12 +235,14 @@ function ascentSample(t){
             p[leg].y+=4*Math.sin(Math.PI*step)**2;
         }
     }
-    const flight=index===5?1-(1-u)**1.5:index===4?u**1.2:smooth(u);
+    const flight=index===5?1-(1-u)**1.6:index===4?u*(2-u):smooth(u);
     const travel=x0+(x1-x0)*flight;
     p.root.x=boardOrigin.x*travel;
     p.root.z=boardOrigin.z*travel;
-    const height=y0+(y1-y0)*flight;
-    if(t>.548)holdBoardEdge(p,t,height);
+    // The initial rise is quick, then the rear feet swing up while the
+    // front paws reach the top at board height.
+    const height=y0+(y1-y0)*(index===4?u*(1.25-.25*u):flight);
+    if(t>=boardGrip[0][3])holdBoardEdge(p,t,height);
     return {pose:p,height};
 }
 
@@ -224,22 +254,65 @@ function perched(source){
     }};
 }
 
+const descentTrack=[
+    // phase, forward travel, height, pelvis, chest, head, head pitch
+    [0,    0, boardY, 25,27,50, 0],
+    [.28, 27, boardY, 27,24,44, .20],
+    [.42, 51, boardY+3, 30,15,34, .37],
+    [.54, 76, 99, 32,9,27, .37],
+    [.69,100, 39, 30,5,23, .30],
+    [.78,109, 12, 31,8,27, .20],
+    [.86,115,  0, 28,17,36, .13],
+    [1,boardExitDistance,0,25,27,50,0],
+];
+const descentPaws={
+    // Paw locations in board coordinates, with vertical targets relative
+    // to the floor. Each paw keeps its own contact and release time.
+    legFL:[[.16,38,boardY+9],[.25,51,boardY],[.39,51,boardY],[.50,85,88],[.69,128,0],[.87,128,0]],
+    legFR:[[.20,34,boardY+3],[.28,44,boardY+8],[.36,54,boardY],[.43,54,boardY],[.53,91,73],[.72,129,0],[.90,129,0]],
+    legBL:[[.09,-21,boardY],[.29,30,boardY+10],[.41,49,boardY],[.49,49,boardY],
+        [.52,57,boardY+5],[.56,66,boardY+8],[.65,69,59],[.76,91,19],[.86,101,0]],
+    legBR:[[.15,-19,boardY],[.36,34,boardY+10],[.46,53,boardY],[.49,55,boardY+3],
+        [.54,63,boardY+8],[.59,68,boardY+9],[.68,71,56],[.81,93,12],[.88,105,0]],
+};
+function track(points,t){
+    const index=points.findIndex(([time])=>t<=time);
+    if(index<=0)return points[index===0?0:points.length-1].slice(1);
+    const [start,...a]=points[index-1], [end,...b]=points[index];
+    const u=smooth((t-start)/(end-start));
+    return a.map((value,i)=>value+(b[i]-value)*u);
+}
 function landing(from,t,yaw){
     const first=CatPose.lerp(stand,CatClips.clips.walk.pose(.25,yaw),.55);
-    const preparation=pose(stand,{head:{pitch:.23},pelvis:{y:23},chest:{y:21}});
-    const flight=pose(first,{
-        head:{pitch:.21,y:38},chest:{y:26,z:18},pelvis:{y:32,z:-21},
-        legFL:{x:9,y:-7,z:38},legFR:{x:-10,y:-5,z:34},
-        legBL:{x:11,y:3,z:-32},legBR:{x:-10,y:6,z:-30},
+    const [distance,height,pelvis,chest,head,pitch]=track(descentTrack,t);
+    const tailClear=smooth((t-.37)/.18)*(1-smooth((t-.85)/.13));
+    const reach=pose(stand,{
+        pelvis:{y:pelvis,z:-18},chest:{y:chest,z:15},
+        head:{pitch,y:head,z:29},
+        tail:{lift:.12+.98*tailClear,side:.12,curlUp:.28+.95*tailClear,curlSide:.13,ground:0},
     });
-    const p=t<.32?blend(from,preparation,t/.32):t<.64?
-        blend(preparation,flight,(t-.32)/.32):blend(flight,first,(t-.64)/.36);
-    const u=smooth((t-.32)/.68);
-    p.root.x=boardOrigin.x+Math.sin(yaw)*boardExitDistance*u;
-    p.root.z=boardOrigin.z+Math.cos(yaw)*boardExitDistance*u;
+    const p=blend(blend(from,reach,t/.26),first,(t-.89)/.11);
+    for(const [i,leg] of ['legFL','legFR','legBL','legBR'].entries()){
+        const keys=descentPaws[leg];
+        const start=[0,from[leg].z*1.12,boardY+from[leg].y*1.2];
+        const end=[1,boardExitDistance+first[leg].z*1.12,first[leg].y*1.2];
+        const [z,y]=track([start,...keys,end],t);
+        const air=smooth((t-.24)/.18)*(1-smooth((t-.78)/.12));
+        const fromOutside=i===1&&from===devonProne;
+        const gather=fromOutside?smooth((t-.20)/.14):smooth(t/.27);
+        p[leg].x=from[leg].x+(first[leg].x-from[leg].x)*gather;
+        p[leg].y=(y-height)/1.2;
+        p[leg].z=(z-distance)/1.12;
+        p[leg].curl=(1-air)*p[leg].curl+air*(i<2?.03:.18);
+    }
+    const end=smooth((t-.89)/.11);
+    for(const leg of Object.keys(descentPaws))p[leg]=CatPose.lerp({paw:p[leg]},{paw:first[leg]},end).paw;
+    p.root.x=boardOrigin.x+Math.sin(yaw)*distance;
+    p.root.z=boardOrigin.z+Math.cos(yaw)*distance;
     return p;
 }
-const landingHeight=t=>boardY*(1-smooth((t-.32)/.55));
+const landingHeight=t=>track(descentTrack,t)[1];
+const landingBoard=t=>1-smooth((t-.90)/.10);
 
 function headTurn(side){
     return motion(3.4,t=>{
@@ -265,12 +338,12 @@ const devon={
         adjustTail:t=>(tail,r)=>restTail(tail,r,undefined,smooth(t/.74))}),
     followFromSit:getUp(devonSit,.60),
     followFromProne:motion(.83,(t,yaw)=>landing(devonProne,t,yaw),
-        {board:t=>1-smooth((t-.56)/.42),height:landingHeight,
+        {board:landingBoard,height:landingHeight,
             adjustTail:()=>undefined}),
     jumpAfterWake:motion(.76,(t,yaw)=>landing(stand,t,yaw),
-        {board:t=>1-smooth((t-.56)/.42),height:landingHeight,adjustTail:()=>undefined}),
+        {board:landingBoard,height:landingHeight,adjustTail:()=>undefined}),
     cycle:devonCycle,
-    boardApproach:boardApproach/landedAt*climbSeconds/ascentSeconds,
+    boardApproach:takeoffAt/landedAt*climbSeconds/ascentSeconds,
     perched,
     boardExit:{
         x:boardOrigin.x+Math.sin(restYaw)*boardExitDistance,
@@ -316,17 +389,26 @@ const longhair={
 
 function drawBoard(g,amount){
     if(amount<=0)return;
-    const center=CatRig.project({x:boardOrigin.x,y:boardY,z:boardOrigin.z});
+    const corner=(x,z)=>CatRig.project({
+        x:boardOrigin.x+(x-z)*Math.SQRT1_2,y:boardY,z:boardOrigin.z+(x+z)*Math.SQRT1_2,
+    });
+    const top=[corner(boardLeft,-boardBack),corner(boardRight,-boardBack),
+        corner(boardRight,boardFront),corner(boardLeft,boardFront)];
+    const edge=top.slice(1);
+    const front=[...edge,...edge.slice().reverse().map(({x,y})=>({x,y:y+5}))];
+    const draw=points=>{
+        g.beginPath();
+        g.moveTo(points[0].x,points[0].y);
+        for(const p of points.slice(1))g.lineTo(p.x,p.y);
+        g.closePath();
+    };
     g.save();
-    g.translate(center.x,center.y);
     g.globalAlpha*=amount;
     g.lineJoin='round';
-    g.beginPath();
-    g.moveTo(-44,-11);g.lineTo(-21,9);g.lineTo(37,0);g.lineTo(21,-17);g.closePath();
+    draw(top);
     g.lineWidth=2;g.strokeStyle='#f6f6f3';g.stroke();
     g.fillStyle='#a68a76';g.fill();
-    g.beginPath();g.moveTo(-44,-11);g.lineTo(-21,9);g.lineTo(37,0);
-    g.lineTo(37,5);g.lineTo(-21,14);g.lineTo(-44,-6);g.closePath();
+    draw(front);
     g.fillStyle='#776052';g.fill();
     g.lineWidth=1.2;g.strokeStyle='#e5ded5';g.stroke();
     g.restore();

@@ -265,7 +265,7 @@ struct Pet {
     Coat coat=Coat::Black;
 #endif
     bool drag=false;
-    enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
+    enum class BreedAction { None, RestLeadIn, Follow, SleepTurn, BoardRoll, FrontStretch, Recover, RearStretch, RearHold, RearRecover, Jump };
     BreedAction breedAction=BreedAction::None;
     int breedSleepIndex=0;
     double breedLeadFrom=0,breedLeadTo=0;
@@ -332,6 +332,13 @@ struct Pet {
         immediateBoardFollow=immediateBoardFollow || quick;
         startBreedAction(BreedAction::Jump,breed.jump,t,breed.jumpSeconds*(quick?.5:1.));
     }
+    void startBoardRise(double t){
+        const auto& breed=*breedRest();
+        breedLeadFrom=1;breedLeadTo=0;
+        breedFollowClip=breed.followProne;
+        breedFollowSeconds=breed.followProneSeconds*(tightFollow.applies(TightFollowAction::BoardExit)?.5:1.);
+        startBreedAction(BreedAction::RestLeadIn,breed.doze,t,.32);
+    }
     void interruptBreedRest(double t){
         const auto& breed=*breedRest();
         const bool skipRecovery=skipsRestRecovery();
@@ -348,7 +355,14 @@ struct Pet {
         wakeCursorSpeed=0;wakeSampleTime=-1;
         if(sleeping){
             if(skipRecovery){
-                startBoardExit(t,false);
+                const bool turning=breedTurning(restClip);
+                if(!turning && breedSleepIndex==0)startBoardRise(t);
+                else{
+                    breedLeadFrom=turning?restProgress:0;
+                    breedLeadTo=breedSleepIndex==0?0:1;
+                    startBreedAction(BreedAction::BoardRoll,turning?restClip:breed.sleep[breedSleepIndex].turn,t,
+                        .46*std::max(.08,std::abs(breedLeadTo-breedLeadFrom)));
+                }
             }else if(breedTurning(restClip)){
                 breedLeadFrom=restProgress;
                 startBreedAction(BreedAction::SleepTurn,restClip,t,
@@ -427,6 +441,9 @@ struct Pet {
                 breedSleepIndex=(breedSleepIndex+1)%breed.sleepCount;
                 startBreedWake(t);
             }
+            break;
+        case BreedAction::BoardRoll:
+            if(t>=followAfter)startBoardRise(t);
             break;
         case BreedAction::FrontStretch: {
             const double seconds=fast?breedFastFrontSeconds:breedSlowFrontSeconds;
@@ -973,7 +990,8 @@ struct Pet {
             clip=action;progress=(t-actionTime)/duration;
             if(breedAction==BreedAction::FrontStretch)progress=wakeProgress;
             if(breedAction==BreedAction::RearHold)progress=1;
-            if(breedAction==BreedAction::RestLeadIn)progress=breedLeadFrom+(breedLeadTo-breedLeadFrom)*progress;
+            if(breedAction==BreedAction::RestLeadIn || breedAction==BreedAction::BoardRoll)
+                progress=breedLeadFrom+(breedLeadTo-breedLeadFrom)*progress;
             if(breedAction==BreedAction::SleepTurn)progress=breedLeadFrom+(1-breedLeadFrom)*progress;
             if(clip.first==black_sitDown.first || clip.first==black_lieDown.first)riseFrame(t,clip,progress);
             if(clip.first==black_wake.first || clip.first==black_wakeFromBack.first)progress=wakeProgress;

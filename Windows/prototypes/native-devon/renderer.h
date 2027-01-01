@@ -132,7 +132,10 @@ struct Renderer{
         V head=project(m.head);
         float left=body.x0-13,right=body.x1+25,top=body.y0-8-offset,bottom=body.y1+10-offset;
         if(m.shadow>.01f)bottom=std::max(bottom,body.y1+34-offset);
-        if(m.board>0){left=std::min(2.f,left);right=std::max(right,94.f);top=std::min(top,-124.f);bottom=std::max(bottom,-81.f);}
+        if(m.board>0)for(V corner:boardSurface()){
+            left=std::min(left,corner.x-2);right=std::max(right,corner.x+2);
+            top=std::min(top,corner.y-2);bottom=std::max(bottom,corner.y+7);
+        }
         if(m.zzz>0||m.stars>0||m.question>0){
             left=std::min(left,head.x-38);right=std::max(right,head.x+48);top=std::min(top-25,head.y-62-offset);
         }

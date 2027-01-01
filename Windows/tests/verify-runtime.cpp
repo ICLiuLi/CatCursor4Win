@@ -368,20 +368,31 @@ void testDesktopResumeAndTiming(){
 }
 
 #ifdef CATCURSOR_FULL
-void testBoardExit(bool quick){
+void testBoardExit(bool quick,bool onBack){
     TestPet test;
     auto& pet=test.pet;
     pet.coat=Coat::Devon;
     pet.tightFollow.enabled=true;
     test.choose(TightFollowAction::BoardExit,quick);
     pet.sleeping=true;
-    pet.restClip=devon_sleep0;
+    pet.breedSleepIndex=onBack?1:0;
+    pet.restClip=onBack?devon_sleep1:devon_sleep0;
     pet.play(black_wake,wakeSeconds,10);
-    requireTest(pet.breedAction==Pet::BreedAction::Jump,"Devon descends when waking");
-    const double seconds=devon_jumpAfterWakeSeconds*(quick?.5:1.);
+    if(onBack){
+        requireTest(pet.breedAction==Pet::BreedAction::BoardRoll&&pet.action.first==devon_turn1.first,
+            "Devon rolls onto its side before rising");
+        pet.sampleWakeCursor(test.moved,pet.followAfter+.01);
+    }
+    requireTest(pet.breedAction==Pet::BreedAction::RestLeadIn&&pet.action.first==devon_doze.first,
+        "Devon passes through the prone pose before descending");
+    pet.sampleWakeCursor(test.moved,pet.followAfter+.01);
+    requireTest(pet.breedAction==Pet::BreedAction::Follow&&pet.action.first==devon_followFromProne.first,
+        "Devon descends from the prone pose");
+    const double seconds=devon_followFromProneSeconds*(quick?.5:1.);
     requireTest(std::abs(pet.duration-seconds)<.0001,"Devon jump speed follows the sub-option");
-    pet.sampleWakeCursor(test.moved,10+seconds+.01);
-    requireTest(!pet.rejoining && test.step(10+seconds+.02),"Devon follows after landing without a delay");
+    const double end=pet.followAfter+.01;
+    pet.sampleWakeCursor(test.moved,end);
+    requireTest(!pet.rejoining && test.step(end+.01),"Devon follows after landing without a delay");
 }
 #endif
 
@@ -412,8 +423,7 @@ int main(){
         testRestAnchorAndOpacity();
         testDesktopResumeAndTiming();
 #ifdef CATCURSOR_FULL
-        testBoardExit(false);
-        testBoardExit(true);
+        for(bool quick:{false,true})for(bool onBack:{false,true})testBoardExit(quick,onBack);
 #endif
         CoUninitialize();
         std::cout<<"Slider, persistence, rolling, dizziness, rest states and live/fading yarn opacity passed.\n";

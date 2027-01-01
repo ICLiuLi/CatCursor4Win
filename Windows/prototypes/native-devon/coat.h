@@ -24,15 +24,35 @@ struct Coat{
     bool separate=false;
     float scene[devon::sceneFloats+8]{};
     std::vector<Pixel> markings;
-    void patches(const Body& b,const Pose& m,V across){
+    void patches(const Body& b,const Pose& m){
         for(int side:{1,-1}){
-            V p=project(m.spineAt(side>0?.26f:.6f)+across*(side*8)+m.back*9);
-            if(b.depth(p,0)>p.z+10)continue;
-            float s=side>0?12:9;
-            Path patch{p+V{-s,-.12f*s}};
-            cubic(patch,p+V{-.7f*s,-s},p+V{.7f*s,-.82f*s},p+V{s,0});
-            cubic(patch,p+V{.8f*s,.72f*s},p+V{-.66f*s,.82f*s},patch[0]);
-            g.fill(patch,side>0?0x46404a:0xc28860);
+            const float t=side>0?.26f:.65f;
+            const V center=m.spineAt(t), spine=norm(m.spineAt(t+.05f)-m.spineAt(t-.05f));
+            const V acrossHere=norm(cross(m.back,spine));
+            const V up=norm(cross(spine,acrossHere));
+            const V normal=norm(acrossHere*(side*.69f)+up*.72f);
+            const V around=cross(spine,normal);
+            const V projected=project(center);
+            const float length=side>0?12.f:9.f, width=side>0?8.5f:7.5f;
+            const int color=side>0?0x46404a:0xc28860;
+            const V screenCenter=project(center+normal*10.f);
+            g.box(g.pos(screenCenter),g.pos(screenCenter),22*g.z,[&](Pixel& pixel,int x,int y){
+                const V ray=g.world(x,y);
+                float depth=-1e9f;
+                const auto& core=b.groups.front();
+                for(int i=core.first;i<=core.last;++i)
+                    depth=std::max(depth,b.solids[i].depth(ray.x,ray.y));
+                if(depth<-1e8f)return;
+                const float dy=ray.y-projected.y, dz=depth-projected.z;
+                const V local{ray.x-projected.x,dz*se-dy*ce,dy*se+dz*ce};
+                if(dot(local,normal)<=2.f)return;
+                const float u=dot(local,spine)/length, v=dot(local,around)/width;
+                const float ellipse=u*u+v*v+.12f*u*v+.10f*u*v*v;
+                if(ellipse>=1.10f)return;
+                const float mask=(1-smooth(.88f,1.10f,ellipse))*
+                    (1-smooth(0.f,1.2f,b.depth(ray,1)-depth));
+                over(pixel,color,mask);
+            });
         }
         Path patches[2];
         for(int j=0;j<18;j++)for(int i=0;i<26;i++){
@@ -131,7 +151,7 @@ struct Coat{
             return;
         }
         V across=norm(cross(m.back,m.chest-m.pelvis));
-        patches(b,m,across);shade(b,m);
+        patches(b,m);shade(b,m);
         for(int i=0;i<3;i++)for(int j=0;j<9;j++){
             float u=(j+.35f+.27f*std::sin(float(i*5+j*3)))/9,a=.84f+(i-1)*.62f+.19f*std::sin(j*2.4f+i);
             for(int side:{-1,1}){

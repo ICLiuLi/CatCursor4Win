@@ -38,6 +38,64 @@ static void verifyTables(){
     std::cout<<"PASS all motion tables byte-for-byte, invalid base, truncation and invalid trailers\n";
 }
 
+static void verifyPerch(){
+    tabby::Rig rig;
+    rig.loadResource(tabby::Breed::devon,live2d::motionSource);
+    const auto& board=tabby::boardSurface();
+    check(tabby::len(board[0]+board[2]-board[1]-board[3])<.001f);
+    for(auto clip:{devon_turn0,devon_turn1}){
+        for(int i=0;i<clip.count;++i){
+            const auto pose=rig.sample(clip.first+i,0);
+            for(const auto& leg:pose.legs)
+                check(leg.foot.y+pose.height>=tabby::boardHeight+1.7f);
+        }
+    }
+    for(auto clip:{devon_followFromProne,devon_jumpAfterWake}){
+        int foreContact=-1,hindContact=-1;
+        float steepest=0,reach=0;
+        auto throughBoard=[](tabby::V point,float radius){
+            using namespace tabby;
+            const V local=point-boardCenter;
+            const float x=dot(local,boardWidthAxis),z=dot(local,boardForward);
+            return x>boardLeft-radius && x<boardRight+radius &&
+                z>boardBack-radius && z<boardFront+radius && local.y<2+radius && local.y>-6-radius;
+        };
+        for(int i=0;i<clip.count;++i){
+            const auto frame=rig.sample(clip.first+i,0);
+            const float progress=float(i)/(clip.count-1);
+            if(progress>=.47f && progress<.86f){
+                const auto axis=frame.pelvis-frame.chest;
+                steepest=std::max(steepest,std::atan2(axis.y,tabby::len({axis.x,axis.z})));
+                for(int j=0;j<2;++j){
+                    const auto leg=frame.legs[j].hip-frame.legs[j].foot;
+                    reach=std::max(reach,std::sqrt(tabby::dot(leg,leg)));
+                }
+            }
+            if(progress>=.48f)for(int j=0;j<13;++j){
+                auto tip=frame.tail[j];tip.y+=frame.height;
+                check(!throughBoard(tip,tabby::tailRadius(tabby::Breed::devon,float(j))*.70f));
+            }
+            if(progress>=.49f) for(const auto& leg:frame.legs)
+                for(auto point:{leg.knee,leg.paw,leg.foot,leg.toe}){
+                    point.y+=frame.height;
+                    const auto local=point-tabby::boardCenter;
+                    if(local.y < -.1f)check(!throughBoard(point,0));
+                }
+            const float fore=std::min(frame.legs[0].foot.y,frame.legs[1].foot.y)+frame.height;
+            const float hind=std::min(frame.legs[2].foot.y,frame.legs[3].foot.y)+frame.height;
+            if(foreContact<0&&fore<7.5f)foreContact=i;
+            if(hindContact<0&&hind<7.5f)hindContact=i;
+            if(hindContact<0)check(frame.board==1);
+        }
+        check(foreContact>=0 && foreContact+2<=hindContact && steepest>.60f && reach>32.f);
+        const auto pose=rig.sample(clip.first+clip.count-1,0);
+        const auto root=tabby::project(pose.root);
+        check(pose.board==0 && pose.height==0);
+        check(std::abs(root.x-devon_boardExitX)<.001 && std::abs(root.y-devon_boardExitY)<.001);
+    }
+    std::cout<<"PASS perch geometry, airborne clearance, forepaw-first landing and exit anchors\n";
+}
+
 static void playback(Coat breed){
     // Drive the actual app state machine on a synthetic clock. No system input.
     Pet pet;pet.selectCoat(breed,0);pet.random.seed(123);pet.atlas.init();
@@ -76,6 +134,7 @@ int main(int argc,char** argv){
     try{
         check(argc==2||argc==3);
         verifyTables();
+        verifyPerch();
         for(int id:{102,112,122,132,142,105}){
             auto resource=FindResourceW(nullptr,MAKEINTRESOURCEW(id),RT_RCDATA);
             check(resource&&SizeofResource(nullptr,resource)>1024);

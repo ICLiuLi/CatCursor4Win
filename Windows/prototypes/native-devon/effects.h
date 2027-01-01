@@ -2,12 +2,25 @@
 #include "raster.h"
 namespace tabby {
 constexpr int white=0xf6f6f3;
+inline constexpr float boardHeight=113.f;
+inline constexpr V boardCenter{51,boardHeight,9};
+inline constexpr float boardDiagonal=.7071067812f;
+inline constexpr V boardWidthAxis{boardDiagonal,0,boardDiagonal}, boardForward{-boardDiagonal,0,boardDiagonal};
+inline constexpr float boardLeft=-21.f,boardRight=39.f,boardBack=-44.f,boardFront=58.f;
+inline const Path& boardSurface(){
+    static const Path corners{
+        project(boardCenter+boardWidthAxis*boardLeft+boardForward*boardBack),
+        project(boardCenter+boardWidthAxis*boardRight+boardForward*boardBack),
+        project(boardCenter+boardWidthAxis*boardRight+boardForward*boardFront),
+        project(boardCenter+boardWidthAxis*boardLeft+boardForward*boardFront)
+    };
+    return corners;
+}
 inline void board(Canvas& g,float a){
     if(a<=0)return;
-    V c{51,9*se-113*ce};
-    Path top{{-44,-11},{-21,9},{37,0},{21,-17}},front{{-44,-11},{-21,9},{37,0},{37,5},{-21,14},{-44,-6}};
-    for(auto& p:top)p=p+c;
-    for(auto& p:front)p=p+c;
+    const auto& top=boardSurface();
+    const V thickness{0,5};
+    const Path front{top[1],top[2],top[3],top[3]+thickness,top[2]+thickness,top[1]+thickness};
     g.stroke(top,2,white,a,true);g.fill(top,0xa68a76,a);
     g.fill(front,0x776052,a);g.stroke(front,1.2f,0xe5ded5,a,true);
 }
