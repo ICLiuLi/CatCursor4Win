@@ -18,12 +18,15 @@ $exe="$out/$appName.exe"
 $packageDir=$out
 $lock=$null
 function Assert-BuildSuccess([string]$stage){if($LASTEXITCODE){throw "$stage failed with exit code $LASTEXITCODE"}}
+function Remove-PackageFile([string]$path){
+    if(Test-Path -LiteralPath $path){Remove-Item -LiteralPath $path -Force}
+}
 Push-Location $native
 try{
     if($production){
         $lock=[IO.File]::Open("$out/release-build.lock",'OpenOrCreate','Write','None')
         $packages=@('Meowse-Windows-x64.zip','v1-upgrade/Meowse-Windows-x64-Full.zip')
-        foreach($package in $packages){[IO.File]::Delete("$out/$package")}
+        foreach($package in $packages){Remove-PackageFile "$out/$package"}
         $packageDir=(New-Item -ItemType Directory -Path "$out/candidate-$([guid]::NewGuid().ToString('N'))").FullName
         & "$root/Windows/tests/technical/T01/run.ps1"
         & "$root/Windows/tests/technical/T02/run.ps1" -Toolchain $Toolchain
@@ -145,7 +148,7 @@ try{
         try{
             foreach($package in $packages){[IO.File]::Move("$packageDir/$package","$out/$package")}
         }catch{
-            foreach($package in $packages){[IO.File]::Delete("$out/$package")}
+            foreach($package in $packages){Remove-PackageFile "$out/$package"}
             throw
         }
         Write-Output 'PASS Windows release tests'
@@ -155,7 +158,7 @@ try{
     try{
         if($lock){
             foreach($package in $packages){
-                if($packageDir -ne $out){[IO.File]::Delete("$packageDir/$package")}
+                if($packageDir -ne $out){Remove-PackageFile "$packageDir/$package"}
             }
             if($packageDir -ne $out){
                 if([IO.Directory]::Exists("$packageDir/v1-upgrade")){[IO.Directory]::Delete("$packageDir/v1-upgrade")}

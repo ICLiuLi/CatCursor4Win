@@ -3,7 +3,7 @@
 Windows 版发布到 `ICLiuLi/Meowse`。可执行文件为 `Meowse.exe`，设置保存在 `%LOCALAPPDATA%\Meowse`。
 
 1. 在 `app.rc` 同步 `CATCURSOR_RELEASE_VERSION` 和 `CATCURSOR_RELEASE_TEXT`，使它们与发布标签一致。
-2. 从待发布的提交运行正式构建，核对输出的包、README 和更新日志。GitHub Actions 调用同一个构建入口，发布前核对该提交的 Windows tests 已通过。
+2. 从待发布的提交在本地运行正式构建，核对输出的包、README 和更新日志。GitHub Actions 独立运行同样的检查，本地构建与打包以本机测试结果为准。
 3. 按[项目发布规则](../../AGENTS.md#发布)，把完整更新日志交给用户确认。用户已经指定完整内容时直接使用指定文案。
 4. 上传 `Meowse-Windows-x64.zip`、SHA-256 文件和 `v1-upgrade` 中的 `Meowse-Windows-x64-Full.zip`。
 
